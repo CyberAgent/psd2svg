@@ -228,7 +228,7 @@ Live Shapes
 
 **Option:** ``enable_live_shapes=True`` (default: ``True``)
 
-Converts Photoshop live shapes to native SVG primitives (``<rect>``, ``<circle>``, ``<ellipse>``) instead of ``<path>`` elements.
+Converts Photoshop live shapes to native SVG primitives (``<rect>``, ``<circle>``, ``<ellipse>``, ``<line>``) instead of ``<path>`` elements.
 
 **SVG output difference:**
 
