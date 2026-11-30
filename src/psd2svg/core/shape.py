@@ -340,6 +340,8 @@ class ShapeConverter(ConverterProtocol):
             not origination.arrow_start
             and not origination.arrow_end
             and origination.line_weight > 0
+            # Shapes are only created directly under <defs>, <clipPath> or <mask>,
+            # so the immediate parent is enough; check ancestors if that changes.
             and self.current.tag not in ("clipPath", "defs")
             and not self.has_separate_fill(layer)
             # Strokes on the centerline lose the body's width and alignment.
