@@ -326,7 +326,12 @@ class ShapeConverter(ConverterProtocol):
         end_x, end_y = float(end[b"Hrzn"]), float(end[b"Vrtc"])
         if (start_x, start_y) == (end_x, end_y):
             return False
-        axis_aligned = start_x == end_x or start_y == end_y
+        # Masks use objectBoundingBox units, which only cover the stroke when
+        # the box's shorter side is a few times the line weight.
+        thin_bbox = (
+            min(abs(end_x - start_x), abs(end_y - start_y))
+            < _MIN_BBOX_WEIGHT_RATIO * origination.line_weight
+        )
         transform = origination._data.get(b"Trnf")
         has_transform = transform is not None and tuple(
             float(transform[key]) for key in (b"xx", b"xy", b"yx", b"yy", b"tx", b"ty")
@@ -339,14 +344,10 @@ class ShapeConverter(ConverterProtocol):
             and not self.has_separate_fill(layer)
             # Strokes on the centerline lose the body's width and alignment.
             and not (stroke and stroke.enabled)
-            and not (
-                axis_aligned
-                and (
-                    self.has_raster_mask(layer)
-                    or _has_aligned_gradient(layer)
-                    or mask is not None
-                )
-            )
+            # The body's bounding box is wider than the centerline's, so aligned
+            # gradients would shift on a line.
+            and not _has_aligned_gradient(layer)
+            and not (thin_bbox and (self.has_raster_mask(layer) or mask is not None))
             and not has_transform
             and tuple(layer.tagged_blocks.get_data(Tag.REFERENCE_POINT, (0.0, 0.0)))
             == (0.0, 0.0)
@@ -645,6 +646,10 @@ def get_origin_scale(
         scale_y = (xy**2 + yy**2) ** 0.5
         return (scale_x, scale_y)
     return (1.0, 1.0)
+
+
+# Shorter bounding-box side, in line weights, that keeps a masked line visible.
+_MIN_BBOX_WEIGHT_RATIO = 5.0
 
 
 def _has_aligned_gradient(layer: layers.ShapeLayer) -> bool:

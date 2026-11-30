@@ -423,6 +423,38 @@ def test_live_axis_aligned_line_clipped_to_pixel_layer_keeps_outline(axis: str) 
     assert converter.svg.find(".//line") is None
 
 
+def test_live_diagonal_line_with_aligned_gradient_keeps_outline() -> None:
+    psdimage, layer = _axis_aligned_line("horizontal")
+    origin = layer.origination[0]
+    assert isinstance(origin, Line)
+    origin.line_end[b"Hrzn"], origin.line_end[b"Vrtc"] = 103, 106
+    gradient_psd = PSDImage.open(get_fixture("paint/linear-gradient-3-align.psd"))
+    gradient_layer = next(
+        layer for layer in gradient_psd.descendants() if layer.kind == "shape"
+    )
+    fill = layer.tagged_blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA)
+    fill.clear()
+    fill.update(gradient_layer.tagged_blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA))
+
+    assert Converter(psdimage).create_shape(layer).tag == "path"
+
+
+@pytest.mark.parametrize(
+    "rise, expected_tag",
+    [(0.0004, "path"), (4.0, "path"), (60.0, "line")],
+)
+def test_live_near_horizontal_masked_line(rise: float, expected_tag: str) -> None:
+    psdimage, layer = _axis_aligned_line("horizontal")
+    origin = layer.origination[0]
+    assert isinstance(origin, Line)
+    origin._data[b"keyOriginLineWeight"] = 4.0
+    origin.line_end[b"Vrtc"] = origin.line_start[b"Vrtc"] + rise
+    converter = Converter(psdimage)
+
+    with patch.object(converter, "has_raster_mask", return_value=True):
+        assert converter.create_shape(layer).tag == expected_tag
+
+
 def test_live_zero_length_line_keeps_outline() -> None:
     psdimage = PSDImage.open(get_fixture("shapes/line-1.psd"))
     layer = next(layer for layer in psdimage.descendants() if layer.kind == "shape")

@@ -433,7 +433,11 @@ class LayerConverter(ConverterProtocol):
                 layer, title=layer.name, class_=layer.kind, **attrib
             )
             self.set_fill(layer, node)
-            if node.tag == "line" and node.get("fill") != "none":
+            if (
+                node.tag == "line"
+                and node.get("fill") != "none"
+                and "stroke" not in node.attrib
+            ):
                 # Photoshop's line body is a filled shape; SVG lines paint
                 # their body with a stroke instead.
                 node.set("stroke", node.attrib.pop("fill", "black"))
