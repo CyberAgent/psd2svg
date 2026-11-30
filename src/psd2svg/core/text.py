@@ -268,8 +268,8 @@ _SCALED_CSS_LENGTHS = {
     "letter-spacing",
     "text-indent",
     "padding",
-    "padding-left",
-    "padding-right",
+    "padding-inline-start",
+    "padding-inline-end",
     "padding-top",
     "padding-bottom",
     "margin",
@@ -1684,9 +1684,8 @@ class TextConverter(ConverterProtocol):
             return
 
         # vertical-rl advances along x, so the box's block axis is its width.
-        # Paragraph indents are left out: they are physical padding on the <p>,
-        # which in vertical writing adds to the block extent the paragraphs
-        # need, so counting them could only raise the floor, never lower it.
+        # Paragraph indents follow the inline axis, so they do not increase
+        # the block extent needed by vertical paragraphs.
         if text_setting.writing_direction == WritingDirection.VERTICAL_RL:
             box_extent = bounds.width
         else:
@@ -1844,7 +1843,7 @@ class TextConverter(ConverterProtocol):
         - Text alignment (justification)
         - Line height (leading)
         - First line indent
-        - Start/end indent (left/right padding)
+        - Start/end indent (inline-axis padding)
         - Space before/after (a single block-axis start margin)
         - Hanging punctuation (limited browser support)
 
@@ -1933,15 +1932,14 @@ class TextConverter(ConverterProtocol):
                 paragraph.style.first_line_indent
             )
 
-        # Start indent (left padding) - overrides padding: 0
+        # Start/end indents follow the text's inline axis in either writing mode.
         if paragraph.style.start_indent != 0:
-            styles["padding-left"] = svg_utils.num2str_with_unit(
+            styles["padding-inline-start"] = svg_utils.num2str_with_unit(
                 paragraph.style.start_indent
             )
 
-        # End indent (right padding) - overrides padding: 0
         if paragraph.style.end_indent != 0:
-            styles["padding-right"] = svg_utils.num2str_with_unit(
+            styles["padding-inline-end"] = svg_utils.num2str_with_unit(
                 paragraph.style.end_indent
             )
 

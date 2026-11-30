@@ -158,8 +158,8 @@ Controls how bounding box text is rendered. Requires: ``from psd2svg.core.text i
 When ``text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT``, paragraph formatting properties are converted to CSS:
 
 * **First line indent** → ``text-indent``
-* **Start indent** → ``padding-left``
-* **End indent** → ``padding-right``
+* **Start indent** → ``padding-inline-start``
+* **End indent** → ``padding-inline-end``
 * **Space before/after** → ``margin-block-start`` (the gap across a paragraph
   break is the sum of the two, emitted on one side only)
 * **Hanging punctuation** → ``hanging-punctuation`` (Safari only)
@@ -169,8 +169,8 @@ Example output:
 
 .. code-block:: xml
 
-   <p style="margin: 0; padding: 0; text-indent: 26.67px; padding-left: 13.33px; margin-block-start: 20px;">
-     Paragraph with first-line indent, left padding, and the gap before it.
+   <p style="margin: 0; padding: 0; text-indent: 26.67px; padding-inline-start: 13.33px; margin-block-start: 20px;">
+     Paragraph with first-line indent, start padding, and the gap before it.
    </p>
 
 **Browser Support Notes:**

@@ -784,16 +784,22 @@ def test_adjustment_composites_over_transparent_backdrop(
 ) -> None:
     """Test that a masked adjustment blends by opacity and keeps the backdrop alpha."""
     rasterizer = rasterizer_class()
-    source, _ = _render_invert(rasterizer, visible=False)
-    actual, mask = _render_invert(rasterizer, blend_mode=blend_mode, opacity=opacity)
+    try:
+        source, _ = _render_invert(rasterizer, visible=False)
+        actual, mask = _render_invert(
+            rasterizer, blend_mode=blend_mode, opacity=opacity
+        )
 
-    color = source[..., :3]
-    weight = mask * opacity / 255
-    expected = blend(1 - color, color) * weight + color * (1 - weight)
-    covered = source[..., 3] > 0.25
-    error = np.abs(actual[..., :3] - expected)[covered].mean() * 255
-    assert error < 3, f"Mean color error is {error:.1f}/255"
-    assert np.abs(actual[..., 3] - source[..., 3]).max() * 255 <= 3
+        color = source[..., :3]
+        weight = mask * opacity / 255
+        expected = blend(1 - color, color) * weight + color * (1 - weight)
+        covered = source[..., 3] > 0.25
+        error = np.abs(actual[..., :3] - expected)[covered].mean() * 255
+        assert error < 3, f"Mean color error is {error:.1f}/255"
+        assert np.abs(actual[..., 3] - source[..., 3]).max() * 255 <= 3
+    finally:
+        if isinstance(rasterizer, PlaywrightRasterizer):
+            rasterizer.close()
 
 
 @pytest.mark.parametrize(
