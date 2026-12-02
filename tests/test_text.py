@@ -2865,6 +2865,78 @@ def test_foreignobject_vertical_start_indent_matches_photoshop() -> None:
         assert right[0] - left[0] == pytest.approx(110, abs=1)
 
 
+def test_foreignobject_vertical_end_and_combined_indents() -> None:
+    """Photoshop end indents become inline-end padding in vertical text."""
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-end-indent.psd"))
+    expected = [
+        ("No indent", 0, 0),
+        ("End indent 40 pt", 0, 40),
+        ("Start and end 40 pt", 40, 40),
+    ]
+    layers = {layer.name: layer for layer in psdimage if isinstance(layer, TypeLayer)}
+    assert len(layers) == len(expected)
+    for name, start, end in expected:
+        text_setting = TypeSetting(layers[name]._data)
+        assert text_setting.writing_direction == WritingDirection.VERTICAL_RL
+        style = next(iter(text_setting)).style
+        assert (style.start_indent, style.end_indent) == (start, end)
+
+    doc = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    paragraphs = [
+        node.find(".//{http://www.w3.org/1999/xhtml}p")
+        for node in doc.svg.findall(".//foreignObject")
+    ]
+    assert len(paragraphs) == len(expected)
+    assert all(paragraph is not None for paragraph in paragraphs)
+    styles = [
+        _parse_style_string(paragraph.attrib.get("style", ""))
+        for paragraph in paragraphs
+        if paragraph is not None
+    ]
+    assert [
+        (style.get("padding-inline-start"), style.get("padding-inline-end"))
+        for style in styles
+    ] == [(None, None), (None, "40px"), ("40px", "40px")]
+
+
+@requires_playwright
+@requires_arial
+def test_foreignobject_vertical_end_indent_wrap_matches_photoshop() -> None:
+    """End indents change the wrapped columns as they do in Photoshop."""
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-end-indent.psd"))
+    doc = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = doc.rasterize(rasterizer=rasterizer)
+    photoshop = psdimage.composite()
+
+    def column_boxes(
+        image: Image.Image, left: int, right: int
+    ) -> list[tuple[int, int, int, int]]:
+        ink = np.asarray(image.getchannel("A"))[:, left:right] > 128
+        occupied = np.flatnonzero(ink.any(axis=0))
+        columns = np.split(occupied, np.flatnonzero(np.diff(occupied) > 1) + 1)
+        boxes = []
+        for column in columns:
+            x1, x2 = int(column[0]), int(column[-1]) + 1
+            ys = np.flatnonzero(ink[:, x1:x2].any(axis=1))
+            boxes.append((x1, int(ys[0]), x2, int(ys[-1]) + 1))
+        return boxes
+
+    for left, right, expected_columns in ((0, 310, 3), (310, 620, 3), (620, 930, 6)):
+        photoshop_boxes = column_boxes(photoshop, left, right)
+        chromium_boxes = column_boxes(rendered, left, right)
+        assert len(photoshop_boxes) == len(chromium_boxes) == expected_columns
+        for photoshop_box, chromium_box in zip(photoshop_boxes, chromium_boxes):
+            for photoshop_position, chromium_position in zip(
+                photoshop_box, chromium_box
+            ):
+                assert chromium_position == pytest.approx(photoshop_position, abs=4)
+
+
 def test_paragraph_spacing_advances_native_baselines() -> None:
     """space_before and space_after both widen the native paragraph advance.
 

@@ -1933,6 +1933,8 @@ class TextConverter(ConverterProtocol):
             )
 
         # Start/end indents follow the text's inline axis in either writing mode.
+        # foreignObject does not emit direction today, so its paragraphs use LTR.
+        # Recheck this mapping if RTL direction is added in the future.
         if paragraph.style.start_indent != 0:
             styles["padding-inline-start"] = svg_utils.num2str_with_unit(
                 paragraph.style.start_indent

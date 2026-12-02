@@ -28,6 +28,7 @@
             reference.putEnumerated(charIDToTypeID("TxLr"), charIDToTypeID("Ordn"), charIDToTypeID("Trgt"));
             descriptor.putReference(charIDToTypeID("null"), reference);
             var paragraphStyle = new ActionDescriptor();
+            // Photoshop's four-character override feature code "0003".
             paragraphStyle.putInteger(stringIDToTypeID("textOverrideFeatureName"), 808464435);
             paragraphStyle.putUnitDouble(stringIDToTypeID("startIndent"), charIDToTypeID("#Pnt"), indent);
             descriptor.putObject(charIDToTypeID("T   "), stringIDToTypeID("paragraphStyle"), paragraphStyle);
