@@ -154,7 +154,8 @@ def test_uniform_layer_scale_foreign_object_metrics(
         ("margin-bottom", "6px", True),
         ("word-spacing", "6px", True),
         ("text-underline-offset", "6px", True),
-        ("padding-inline-start", "6px", False),
+        ("padding-inline-start", "6px", True),
+        ("padding-inline-end", "6px", True),
         ("padding-top", "calc(6px + 1em)", False),
     ],
 )
@@ -2770,7 +2771,7 @@ def test_foreignobject_paragraph_first_line_indent() -> None:
 
 
 def test_foreignobject_paragraph_start_indent() -> None:
-    """Test padding-left CSS property for start indent."""
+    """Test inline-start padding for a horizontal start indent."""
     psdimage = PSDImage.open(get_fixture("texts/paragraph-start-indent.psd"))
     doc = SVGDocument.from_psd(
         psdimage,
@@ -2787,12 +2788,12 @@ def test_foreignobject_paragraph_start_indent() -> None:
     assert p is not None
 
     style_dict = _parse_style_string(p.attrib.get("style", ""))
-    assert "padding-left" in style_dict
-    assert style_dict["padding-left"] == "40px"
+    assert style_dict["padding-inline-start"] == "40px"
+    assert "padding-left" not in style_dict
 
 
 def test_foreignobject_paragraph_end_indent() -> None:
-    """Test padding-right CSS property for end indent."""
+    """Test inline-end padding for a horizontal end indent."""
     psdimage = PSDImage.open(get_fixture("texts/paragraph-end-indent.psd"))
     doc = SVGDocument.from_psd(
         psdimage,
@@ -2809,8 +2810,132 @@ def test_foreignobject_paragraph_end_indent() -> None:
     assert p is not None
 
     style_dict = _parse_style_string(p.attrib.get("style", ""))
-    assert "padding-right" in style_dict
-    assert style_dict["padding-right"] == "40px"
+    assert style_dict["padding-inline-end"] == "40px"
+    assert "padding-right" not in style_dict
+
+
+def test_foreignobject_vertical_paragraph_start_indent() -> None:
+    """A Photoshop-authored vertical start indent follows the inline axis."""
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-start-indent.psd"))
+    layers = {layer.name: layer for layer in psdimage if isinstance(layer, TypeLayer)}
+    assert TypeSetting(layers["No indent"]._data).writing_direction == (
+        WritingDirection.VERTICAL_RL
+    )
+    indented = TypeSetting(layers["Start indent 40 pt"]._data)
+    assert indented.writing_direction == WritingDirection.VERTICAL_RL
+    assert next(iter(indented)).style.start_indent == 40
+
+    doc = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    foreign_objects = doc.svg.findall(".//foreignObject")
+    assert len(foreign_objects) == 2
+    paragraphs = [
+        node.find(".//{http://www.w3.org/1999/xhtml}p") for node in foreign_objects
+    ]
+    assert all(paragraph is not None for paragraph in paragraphs)
+    styles = [
+        _parse_style_string(paragraph.attrib.get("style", ""))
+        for paragraph in paragraphs
+        if paragraph is not None
+    ]
+    assert [style.get("padding-inline-start") for style in styles] == [None, "40px"]
+    assert all("padding-left" not in style for style in styles)
+
+
+@requires_playwright
+@requires_arial
+def test_foreignobject_vertical_start_indent_matches_photoshop() -> None:
+    """Chromium moves the indented text 40px down, as Photoshop does."""
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-start-indent.psd"))
+    doc = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = doc.rasterize(rasterizer=rasterizer)
+
+    def ink_positions(image: Image.Image) -> tuple[tuple[int, int], tuple[int, int]]:
+        left = image.crop((0, 0, 120, 200)).getbbox()
+        right = image.crop((120, 0, 240, 200)).getbbox()
+        assert left is not None and right is not None
+        return (left[0], left[1]), (right[0] + 120, right[1])
+
+    for image in (psdimage.composite(), rendered):
+        left, right = ink_positions(image)
+        assert right[1] - left[1] == pytest.approx(40, abs=1)
+        assert right[0] - left[0] == pytest.approx(110, abs=1)
+
+
+def test_foreignobject_vertical_end_and_combined_indents() -> None:
+    """Photoshop end indents become inline-end padding in vertical text."""
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-end-indent.psd"))
+    expected = [
+        ("No indent", 0, 0),
+        ("End indent 40 pt", 0, 40),
+        ("Start and end 40 pt", 40, 40),
+    ]
+    layers = {layer.name: layer for layer in psdimage if isinstance(layer, TypeLayer)}
+    assert len(layers) == len(expected)
+    for name, start, end in expected:
+        text_setting = TypeSetting(layers[name]._data)
+        assert text_setting.writing_direction == WritingDirection.VERTICAL_RL
+        style = next(iter(text_setting)).style
+        assert (style.start_indent, style.end_indent) == (start, end)
+
+    doc = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    paragraphs = [
+        node.find(".//{http://www.w3.org/1999/xhtml}p")
+        for node in doc.svg.findall(".//foreignObject")
+    ]
+    assert len(paragraphs) == len(expected)
+    assert all(paragraph is not None for paragraph in paragraphs)
+    styles = [
+        _parse_style_string(paragraph.attrib.get("style", ""))
+        for paragraph in paragraphs
+        if paragraph is not None
+    ]
+    assert [
+        (style.get("padding-inline-start"), style.get("padding-inline-end"))
+        for style in styles
+    ] == [(None, None), (None, "40px"), ("40px", "40px")]
+
+
+@requires_playwright
+@requires_arial
+def test_foreignobject_vertical_end_indent_wrap_matches_photoshop() -> None:
+    """End indents change the wrapped columns as they do in Photoshop."""
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-end-indent.psd"))
+    doc = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = doc.rasterize(rasterizer=rasterizer)
+    photoshop = psdimage.composite()
+
+    def column_boxes(
+        image: Image.Image, left: int, right: int
+    ) -> list[tuple[int, int, int, int]]:
+        ink = np.asarray(image.getchannel("A"))[:, left:right] > 128
+        occupied = np.flatnonzero(ink.any(axis=0))
+        columns = np.split(occupied, np.flatnonzero(np.diff(occupied) > 1) + 1)
+        boxes = []
+        for column in columns:
+            x1, x2 = int(column[0]), int(column[-1]) + 1
+            ys = np.flatnonzero(ink[:, x1:x2].any(axis=1))
+            boxes.append((x1, int(ys[0]), x2, int(ys[-1]) + 1))
+        return boxes
+
+    for left, right, expected_columns in ((0, 310, 3), (310, 620, 3), (620, 930, 6)):
+        photoshop_boxes = column_boxes(photoshop, left, right)
+        chromium_boxes = column_boxes(rendered, left, right)
+        assert len(photoshop_boxes) == len(chromium_boxes) == expected_columns
+        for photoshop_box, chromium_box in zip(photoshop_boxes, chromium_boxes):
+            for photoshop_position, chromium_position in zip(
+                photoshop_box, chromium_box
+            ):
+                assert chromium_position == pytest.approx(photoshop_position, abs=4)
 
 
 def test_paragraph_spacing_advances_native_baselines() -> None:
@@ -3361,8 +3486,8 @@ def test_foreignobject_paragraph_combined_formatting() -> None:
 
     # Verify all properties present
     assert "text-indent" in style_dict
-    assert "padding-left" in style_dict
-    assert "padding-right" in style_dict
+    assert "padding-inline-start" in style_dict
+    assert "padding-inline-end" in style_dict
     # space_after is carried by the following paragraph's start margin.
     assert "margin-block-end" not in style_dict
 
@@ -3370,11 +3495,11 @@ def test_foreignobject_paragraph_combined_formatting() -> None:
     indent = float(style_dict["text-indent"].rstrip("px"))
     assert abs(indent - 26.67) < 0.01
 
-    padding_left = float(style_dict["padding-left"].rstrip("px"))
-    assert abs(padding_left - 13.33) < 0.01
+    padding_start = float(style_dict["padding-inline-start"].rstrip("px"))
+    assert abs(padding_start - 13.33) < 0.01
 
-    padding_right = float(style_dict["padding-right"].rstrip("px"))
-    assert abs(padding_right - 13.33) < 0.01
+    padding_end = float(style_dict["padding-inline-end"].rstrip("px"))
+    assert abs(padding_end - 13.33) < 0.01
 
     second = div.findall(".//{http://www.w3.org/1999/xhtml}p")[1]
     assert (
@@ -3486,8 +3611,8 @@ def test_foreignobject_paragraph_default_values_skipped() -> None:
 
     # Should NOT have specific properties when values are 0
     assert "text-indent" not in style_dict
-    assert "padding-left" not in style_dict
-    assert "padding-right" not in style_dict
+    assert "padding-inline-start" not in style_dict
+    assert "padding-inline-end" not in style_dict
     # margin-block-start holds the half-leading compensation, not space_before
     assert "margin-block-end" not in style_dict
     assert "hanging-punctuation" not in style_dict

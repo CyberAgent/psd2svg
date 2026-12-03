@@ -440,7 +440,7 @@ To enable text wrapping:
 The following paragraph formatting properties are supported in foreignObject mode:
 
 * ✅ **First line indent** (``text-indent`` CSS)
-* ✅ **Start/end indent** (``padding-left``/``padding-right`` CSS)
+* ✅ **Start/end indent** (``padding-inline-start``/``padding-inline-end`` CSS)
 * ✅ **Space before/after** (a single ``margin-block-start``, so adjacent
   margins cannot collapse)
 * ⚠️ **Hanging punctuation** (``hanging-punctuation`` CSS - Safari only)

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Vertical paragraph indents follow the text direction** (#525)
+  - Start and end indents in `foreignObject` text use logical inline padding.
 - **Restore SVG element names after loading an exported document** (#502)
   - Export and load round trips retain unprefixed SVG tags and work with optimization and image handling.
 - **Mixed-size runs in native bounding box text align to Photoshop's baseline** (#519)
