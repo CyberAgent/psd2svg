@@ -2844,6 +2844,7 @@ def test_foreignobject_vertical_paragraph_start_indent() -> None:
 
 
 @requires_playwright
+@requires_arial
 def test_foreignobject_vertical_start_indent_matches_photoshop() -> None:
     """Chromium moves the indented text 40px down, as Photoshop does."""
     psdimage = PSDImage.open(get_fixture("texts/paragraph-vertical-start-indent.psd"))
