@@ -2329,6 +2329,71 @@ def test_centered_point_text_bounds_offset_matches_psd_composite() -> None:
     assert np.mean((converted - original) ** 2) < 1000
 
 
+def test_warped_point_text_keeps_its_path_midpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bounds asymmetry must not add an inline offset to a centered textPath."""
+    fixture = "texts/text-warp-arc-h+50.psd"
+    psdimage, setting = _first_text_setting(fixture)
+    assert setting.shape_type == ShapeType.POINT
+    assert setting.has_warp()
+    bounds = setting.bounds
+    monkeypatch.setattr(
+        TypeSetting,
+        "bounds",
+        property(
+            lambda self: Rectangle(
+                bounds.left + 10,
+                bounds.top,
+                bounds.right,
+                bounds.bottom,
+            )
+        ),
+    )
+    text_path = SVGDocument.from_psd(psdimage).svg.find(".//textPath")
+    assert text_path is not None
+    assert text_path.attrib["startOffset"] == "50%"
+    assert all("x" not in node.attrib for node in text_path.iter())
+
+
+def test_mixed_alignment_point_text_ignores_layer_bounds_midpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A left paragraph must not move a centered paragraph through shared bounds."""
+    fixture = "texts/style-dligatures.psd"
+    psdimage, setting = _first_text_setting(fixture)
+    assert setting.shape_type == ShapeType.POINT
+    assert len(list(setting)) == 2
+    monkeypatch.setattr(
+        Paragraph,
+        "get_text_anchor",
+        lambda self: None if self.spans[0].start == 0 else "middle",
+    )
+    bounds = setting.bounds
+    second_paragraph_x = []
+    for extra_left in (0, -40):
+
+        def shifted_bounds(self: TypeSetting, delta: float = extra_left) -> Rectangle:
+            return Rectangle(
+                bounds.left + delta, bounds.top, bounds.right, bounds.bottom
+            )
+
+        monkeypatch.setattr(
+            TypeSetting,
+            "bounds",
+            property(shifted_bounds),
+        )
+        text = SVGDocument.from_psd(psdimage).svg.find(".//text")
+        assert text is not None
+        paragraphs = text.findall("tspan")
+        assert [node.attrib.get("text-anchor") for node in paragraphs] == [
+            None,
+            "middle",
+        ]
+        second_paragraph_x.append(float(paragraphs[1].attrib["x"]))
+    assert second_paragraph_x == pytest.approx([setting.transform.tx] * 2, abs=0.01)
+
+
 def test_text_multiple_paragraphs_different_alignments() -> None:
     """Test multiple paragraphs with different text anchors.
 
