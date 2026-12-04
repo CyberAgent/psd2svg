@@ -1205,33 +1205,70 @@ def test_manual_kerning_line_offset_uses_vertical_inline_axis(
         assert line.attrib.get("dx") == original.attrib.get("dx")
 
 
-def test_manual_kerning_line_offset_moves_rendered_ink_without_changing_width(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An eight-pixel line offset translates the ink without reshaping glyphs."""
-    fixture = "texts/style-kerning-manual.psd"
-    psdimage = PSDImage.open(get_fixture(fixture))
+def test_manual_kerning_line_offset_matches_photoshop_rendered_ink() -> None:
+    """Photoshop's 250/1000 em shift is 20 px for both 80 px line starts."""
+    # Both PSDs were saved by Photoshop 2026 from the same text layer. The
+    # second was made by setting its kerning to zero in Photoshop. The other
+    # layers are identical; measure the target layer's Photoshop raster.
+    images = [
+        PSDImage.open(get_fixture(f"texts/line-start-kerning-{value}.psd"))
+        for value in (0, 250)
+    ]
+    layers = [
+        next(layer for layer in image.descendants() if layer.name == "AA AAA A")
+        for image in images
+    ]
+    assert layers[0].text == layers[1].text == "AA\rAAA\rA"
+    assert layers[0].transform == layers[1].transform
+    style_run = layers[1].engine_dict["StyleRun"]
+    assert [
+        (
+            run["StyleSheet"]["StyleSheetData"]["Kerning"],
+            run["StyleSheet"]["StyleSheetData"]["FontSize"],
+        )
+        for run in style_run["RunArray"]
+    ] == [(250, 80), (0, 50), (250, 80), (0, 50)]
 
-    def first_line_ink() -> tuple[int, int]:
-        image = SVGDocument.from_psd(psdimage).rasterize(rasterizer=ResvgRasterizer())
-        rgb = np.asarray(image.convert("RGB"))
-        _, x = np.where(np.max(rgb[:60], axis=2) < 100)
-        positions = sorted(int(value) for value in x)
-        return positions[0], positions[-1]
+    def row_ink_bounds(layer: TypeLayer, top: int, bottom: int) -> tuple[int, int]:
+        alpha = np.asarray(layer.topil().convert("RGBA"))[..., 3]
+        row_alpha = alpha[top - layer.top : bottom - layer.top]
+        _, columns = np.where(row_alpha > 128)
+        return layer.left + int(columns.min()), layer.left + int(columns.max())
 
-    before = first_line_ink()
-    original_iter = TypeSetting.__iter__
+    # Line 2 follows a 50 px character, but its first character is 80 px.
+    # The third line is a zero-kerning control. These are Photoshop pixels,
+    # independent of the SVG conversion and of the SVG rasterizer's fonts.
+    row_ranges = [(39, 100), (130, 225), (225, 255)]
+    photoshop_shifts = [
+        tuple(
+            shifted - original
+            for shifted, original in zip(
+                row_ink_bounds(layers[1], *rows), row_ink_bounds(layers[0], *rows)
+            )
+        )
+        for rows in row_ranges
+    ]
+    assert photoshop_shifts == [(20, 20), (20, 20), (0, 0)]
 
-    def iter_with_start_kerning(setting: TypeSetting) -> Iterator[Paragraph]:
-        for index, paragraph in enumerate(original_iter(setting)):
-            if index == 0:
-                paragraph.spans[0].style.style_sheet_data["Kerning"] = 250
-            yield paragraph
+    # The PSDs' embedded Photoshop composites change on both affected lines.
+    composites = [np.asarray(image.topil().convert("RGBA")) for image in images]
+    assert np.any(composites[0][39:100] != composites[1][39:100])
+    assert np.any(composites[0][130:225] != composites[1][130:225])
+    assert np.array_equal(composites[0][225:240], composites[1][225:240])
 
-    monkeypatch.setattr(TypeSetting, "__iter__", iter_with_start_kerning)
-    after = first_line_ink()
-    assert after[0] - before[0] == 8
-    assert after[1] - before[1] == 8
+    paragraphs = [
+        next(
+            text.findall("tspan")
+            for text in SVGDocument.from_psd(image).svg.findall(".//text")
+            if len(text.findall("tspan")) == 3
+        )
+        for image in images
+    ]
+    svg_shifts = [
+        float(shifted.attrib["x"]) - float(original.attrib["x"])
+        for original, shifted in zip(*paragraphs)
+    ]
+    assert svg_shifts == pytest.approx([20, 20, 0])
 
 
 @pytest.mark.parametrize(
