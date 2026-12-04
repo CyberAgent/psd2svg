@@ -1236,7 +1236,8 @@ def test_manual_kerning_line_offset_matches_photoshop_rendered_ink() -> None:
         alpha = np.asarray(rendered.convert("RGBA"))[..., 3]
         row_alpha = alpha[top - layer.top : bottom - layer.top]
         _, columns = np.where(row_alpha > 128)
-        return layer.left + int(columns.min()), layer.left + int(columns.max())
+        positions = [int(column) for column in columns]
+        return layer.left + min(positions), layer.left + max(positions)
 
     # Line 2 follows a 50 px character, but its first character is 80 px.
     # The third line is a zero-kerning control. These are Photoshop pixels,
