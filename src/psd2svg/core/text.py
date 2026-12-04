@@ -832,17 +832,25 @@ class TextConverter(ConverterProtocol):
                     )
                 else:
                     advance = (None, None)
+                line_offset = self._line_start_kerning_offset(
+                    text_setting, paragraph, text_element_scale
+                )
                 paragraph_node = self._add_paragraph(
                     text_setting,
                     paragraph,
                     baseline_reference_em=baseline_reference_em,
                     first_paragraph=(i == 0),
                     advance=advance,
+                    line_offset=line_offset,
                     uses_native_positioning=uses_native_positioning,
                 )
                 origin_x, origin_y = self._compute_paragraph_position(
                     text_setting, paragraph.get_text_anchor(), baseline_reference_em
                 )
+                if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
+                    origin_x += line_offset
+                else:
+                    origin_y += line_offset
                 if uses_native_positioning:
                     origin_x += transform.tx
                     origin_y += transform.ty
@@ -908,6 +916,46 @@ class TextConverter(ConverterProtocol):
                 if warp_path is not None:
                     warp_path.set("d", text_setting.get_warp_path(layer_scale))
         return text_node
+
+    def _line_start_kerning_offset(
+        self,
+        text_setting: TypeSetting,
+        paragraph: Paragraph,
+        text_element_scale: float | None,
+    ) -> float:
+        """Normalize the first drawn character's kerning to a line offset.
+
+        At a line start there is no preceding character to kern against. Its
+        recorded value instead moves the line origin along the inline axis.
+        Use that character's emitted em so the text and layer transforms apply
+        to the offset in the same way as they apply to its glyphs.
+        """
+        first = next((span for span in paragraph if span.text.strip("\r")), None)
+        if first is None or first.style.kerning == 0:
+            return 0.0
+        style = first.style
+        scaling = self._calculate_text_scaling(
+            style.font_size,
+            style.horizontal_scale,
+            style.vertical_scale,
+            text_setting.writing_direction,
+            text_scale_applied=text_element_scale is not None,
+        )
+        emitted_size = self._script_font_size(
+            text_setting, style.font_baseline, scaling.font_size
+        )
+        return style.kerning / 1000 * emitted_size
+
+    @staticmethod
+    def _script_font_size(
+        text_setting: TypeSetting, font_baseline: FontBaseline, font_size: float
+    ) -> float:
+        """Return the font size after Photoshop's script reduction."""
+        if font_baseline == FontBaseline.SUPERSCRIPT:
+            return font_size * text_setting.superscript_size
+        if font_baseline == FontBaseline.SUBSCRIPT:
+            return font_size * text_setting.subscript_size
+        return font_size
 
     def _apply_text_element_scaling(
         self,
@@ -1079,6 +1127,7 @@ class TextConverter(ConverterProtocol):
         baseline_reference_em: float,
         first_paragraph: bool,
         advance: tuple[float | None, float | None],
+        line_offset: float = 0.0,
         uses_native_positioning: bool = False,
     ) -> ET.Element:
         """Add a paragraph to the text node.
@@ -1086,7 +1135,8 @@ class TextConverter(ConverterProtocol):
         ``advance`` is the block-axis move from the previous paragraph, as
         ``_paragraph_advance`` returns it, and is ``(None, None)`` for the first.
         The first paragraph fixes the box's baseline origin for the whole text
-        element; later paragraphs move from it by their leading.
+        element; later paragraphs move from it by their leading. ``line_offset``
+        moves this paragraph along its inline axis before the text transform.
         """
         text_anchor = paragraph.get_text_anchor()
 
@@ -1094,6 +1144,10 @@ class TextConverter(ConverterProtocol):
         x, y = self._compute_paragraph_position(
             text_setting, text_anchor, baseline_reference_em
         )
+        if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
+            x += line_offset
+        else:
+            y += line_offset
 
         # Create paragraph node
         paragraph_node = self._create_paragraph_node(
@@ -1292,11 +1346,9 @@ class TextConverter(ConverterProtocol):
             text_scale_applied=text_element_scale is not None,
         )
         scaled_font_size = scaling.font_size
-        emitted_font_size = scaled_font_size
-        if style.font_baseline == FontBaseline.SUPERSCRIPT:
-            emitted_font_size *= text_setting.superscript_size
-        elif style.font_baseline == FontBaseline.SUBSCRIPT:
-            emitted_font_size *= text_setting.subscript_size
+        emitted_font_size = self._script_font_size(
+            text_setting, style.font_baseline, scaled_font_size
+        )
 
         # Faux bold thickens the outline of the specified face rather than
         # selecting a bolder one, so emit it as a stroke on the glyph and leave
