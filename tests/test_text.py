@@ -1214,10 +1214,11 @@ def test_manual_kerning_line_offset_matches_photoshop_rendered_ink() -> None:
         PSDImage.open(get_fixture(f"texts/line-start-kerning-{value}.psd"))
         for value in (0, 250)
     ]
-    layers = [
-        next(layer for layer in image.descendants() if layer.name == "AA AAA A")
-        for image in images
-    ]
+    layers = []
+    for image in images:
+        layer = next(layer for layer in image.descendants() if layer.name == "AA AAA A")
+        assert isinstance(layer, TypeLayer)
+        layers.append(layer)
     assert layers[0].text == layers[1].text == "AA\rAAA\rA"
     assert layers[0].transform == layers[1].transform
     style_run = layers[1].engine_dict["StyleRun"]
@@ -1230,7 +1231,9 @@ def test_manual_kerning_line_offset_matches_photoshop_rendered_ink() -> None:
     ] == [(250, 80), (0, 50), (250, 80), (0, 50)]
 
     def row_ink_bounds(layer: TypeLayer, top: int, bottom: int) -> tuple[int, int]:
-        alpha = np.asarray(layer.topil().convert("RGBA"))[..., 3]
+        rendered = layer.topil()
+        assert rendered is not None
+        alpha = np.asarray(rendered.convert("RGBA"))[..., 3]
         row_alpha = alpha[top - layer.top : bottom - layer.top]
         _, columns = np.where(row_alpha > 128)
         return layer.left + int(columns.min()), layer.left + int(columns.max())
@@ -1251,7 +1254,11 @@ def test_manual_kerning_line_offset_matches_photoshop_rendered_ink() -> None:
     assert photoshop_shifts == [(20, 20), (20, 20), (0, 0)]
 
     # The PSDs' embedded Photoshop composites change on both affected lines.
-    composites = [np.asarray(image.topil().convert("RGBA")) for image in images]
+    composites = []
+    for image in images:
+        composite = image.topil()
+        assert composite is not None
+        composites.append(np.asarray(composite.convert("RGBA")))
     assert np.any(composites[0][39:100] != composites[1][39:100])
     assert np.any(composites[0][130:225] != composites[1][130:225])
     assert np.array_equal(composites[0][225:240], composites[1][225:240])
