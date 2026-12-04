@@ -2472,6 +2472,47 @@ def test_text_native_positioning_bounding_box_center() -> None:
     assert text_x > 50
 
 
+@pytest.mark.parametrize("scale", [1.0, 1.3853, 3.0449])
+def test_centered_point_text_uses_local_bounds_midpoint(
+    scale: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An asymmetric point-text bound shifts the anchor before layer scaling."""
+    fixture = "layer-types/type-layer.psd"
+    psdimage, setting = _first_text_setting(fixture)
+    assert setting.shape_type == ShapeType.POINT
+    assert next(iter(setting)).get_text_anchor() == "middle"
+    midpoint = (setting.bounds.left + setting.bounds.right) / 2
+    assert midpoint == pytest.approx(0.8333587646484375)
+    transform = setting.transform
+    monkeypatch.setattr(
+        TypeSetting,
+        "transform",
+        property(
+            lambda self: Transform(scale, 0, 0, scale, transform.tx, transform.ty)
+        ),
+    )
+    text = SVGDocument.from_psd(psdimage).svg.find(".//text")
+    assert text is not None
+    assert text.attrib.get("text-anchor") == "middle"
+    if scale == 1.0:
+        assert text.attrib.get("transform") is None
+        expected_x = transform.tx + midpoint
+    else:
+        assert text.attrib["transform"].startswith("translate(")
+        expected_x = midpoint * scale
+    assert float(text.attrib["x"]) == pytest.approx(expected_x, abs=0.02)
+
+
+@requires_arial
+def test_centered_point_text_bounds_offset_matches_psd_composite() -> None:
+    """The local bounds offset improves the existing Arial PSD comparison."""
+    psdimage = PSDImage.open(get_fixture("layer-types/type-layer.psd"))
+    rendered = SVGDocument.from_psd(psdimage).rasterize(rasterizer=ResvgRasterizer())
+    original = np.asarray(psdimage.composite().convert("RGBA"), dtype=np.float32)
+    converted = np.asarray(rendered.convert("RGBA"), dtype=np.float32)
+    assert np.mean((converted - original) ** 2) < 1000
+
+
 def test_text_multiple_paragraphs_different_alignments() -> None:
     """Test multiple paragraphs with different text anchors.
 

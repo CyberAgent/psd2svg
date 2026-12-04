@@ -1204,6 +1204,16 @@ class TextConverter(ConverterProtocol):
                     y = text_setting.bounds.bottom
                 elif text_anchor == "middle":
                     y = (text_setting.bounds.top + text_setting.bounds.bottom) / 2
+        elif (
+            text_setting.shape_type == ShapeType.POINT
+            and text_anchor == "middle"
+            and text_setting.writing_direction == WritingDirection.HORIZONTAL_TB
+        ):
+            # Photoshop's point-text transform places the local origin, while
+            # its recorded text bounds can be asymmetric about that origin.
+            # Center the SVG run at the recorded bounds midpoint in local
+            # coordinates so the layer transform also scales this offset.
+            x = (text_setting.bounds.left + text_setting.bounds.right) / 2
 
         return x, y
 
