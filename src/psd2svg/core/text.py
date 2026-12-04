@@ -763,6 +763,12 @@ class TextConverter(ConverterProtocol):
         )
 
         paragraphs = list(text_setting)
+        use_point_bounds_midpoint = (
+            text_setting.shape_type == ShapeType.POINT
+            and text_setting.writing_direction == WritingDirection.HORIZONTAL_TB
+            and not text_setting.has_warp()
+            and all(paragraph.get_text_anchor() == "middle" for paragraph in paragraphs)
+        )
         baseline_reference_em = self._alignment_reference_size(
             paragraphs[0], text_setting
         )
@@ -804,6 +810,7 @@ class TextConverter(ConverterProtocol):
             paragraphs,
             uses_native_positioning,
             baseline_reference_em,
+            use_point_bounds_midpoint,
         )
 
         container_node = text_node
@@ -839,9 +846,13 @@ class TextConverter(ConverterProtocol):
                     first_paragraph=(i == 0),
                     advance=advance,
                     uses_native_positioning=uses_native_positioning,
+                    use_point_bounds_midpoint=use_point_bounds_midpoint,
                 )
                 origin_x, origin_y = self._compute_paragraph_position(
-                    text_setting, paragraph.get_text_anchor(), baseline_reference_em
+                    text_setting,
+                    paragraph.get_text_anchor(),
+                    baseline_reference_em,
+                    use_point_bounds_midpoint,
                 )
                 if uses_native_positioning:
                     origin_x += transform.tx
@@ -916,6 +927,7 @@ class TextConverter(ConverterProtocol):
         paragraphs: list[Paragraph],
         uses_native_positioning: bool,
         baseline_reference_em: float,
+        use_point_bounds_midpoint: bool,
     ) -> float | None:
         """Apply layer-wide non-uniform text scaling to the <text> element.
 
@@ -936,6 +948,8 @@ class TextConverter(ConverterProtocol):
             paragraphs: Paragraphs of the text layer.
             uses_native_positioning: Whether native x/y positioning is used.
             baseline_reference_em: First paragraph's em size for box positioning.
+            use_point_bounds_midpoint: Whether the whole point-text layer can use
+                its recorded bounds midpoint as the centered anchor.
 
         Returns:
             The inline-axis scale factor applied to the ``<text>`` element, meaning
@@ -967,7 +981,10 @@ class TextConverter(ConverterProtocol):
         # even when its paragraphs are justified differently.
         anchors = {
             self._compute_paragraph_position(
-                text_setting, paragraph.get_text_anchor(), baseline_reference_em
+                text_setting,
+                paragraph.get_text_anchor(),
+                baseline_reference_em,
+                use_point_bounds_midpoint,
             )[0 if is_horizontal else 1]
             for paragraph in paragraphs
         }
@@ -976,7 +993,10 @@ class TextConverter(ConverterProtocol):
 
         horizontal_scale, vertical_scale = scale
         x, y = self._compute_paragraph_position(
-            text_setting, paragraphs[0].get_text_anchor(), baseline_reference_em
+            text_setting,
+            paragraphs[0].get_text_anchor(),
+            baseline_reference_em,
+            use_point_bounds_midpoint,
         )
         if uses_native_positioning:
             x += text_setting.transform.tx
@@ -1079,6 +1099,7 @@ class TextConverter(ConverterProtocol):
         baseline_reference_em: float,
         first_paragraph: bool,
         advance: tuple[float | None, float | None],
+        use_point_bounds_midpoint: bool,
         uses_native_positioning: bool = False,
     ) -> ET.Element:
         """Add a paragraph to the text node.
@@ -1092,7 +1113,7 @@ class TextConverter(ConverterProtocol):
 
         # Calculate positioning based on shape type and writing direction
         x, y = self._compute_paragraph_position(
-            text_setting, text_anchor, baseline_reference_em
+            text_setting, text_anchor, baseline_reference_em, use_point_bounds_midpoint
         )
 
         # Create paragraph node
@@ -1116,6 +1137,7 @@ class TextConverter(ConverterProtocol):
         text_setting: TypeSetting,
         text_anchor: str | None,
         baseline_reference_em: float,
+        use_point_bounds_midpoint: bool,
     ) -> tuple[float, float]:
         """Compute paragraph position based on justification, shape type,
         and writing direction.
@@ -1125,6 +1147,8 @@ class TextConverter(ConverterProtocol):
             text_anchor: SVG text-anchor value ("start", "middle", "end", or None).
             baseline_reference_em: First paragraph's largest em box, which sets
                 the baseline origin for the whole text element.
+            use_point_bounds_midpoint: Whether to use the point-text layer's
+                bounds midpoint for its centered horizontal anchor.
 
         Returns:
             Tuple of (x, y) for positioning the paragraph.
@@ -1150,6 +1174,12 @@ class TextConverter(ConverterProtocol):
                     y = text_setting.bounds.bottom
                 elif text_anchor == "middle":
                     y = (text_setting.bounds.top + text_setting.bounds.bottom) / 2
+        elif use_point_bounds_midpoint and text_anchor == "middle":
+            # Photoshop's point-text transform places the local origin, while
+            # its recorded text bounds can be asymmetric about that origin.
+            # Center the SVG run at the recorded bounds midpoint in local
+            # coordinates so the layer transform also scales this offset.
+            x = (text_setting.bounds.left + text_setting.bounds.right) / 2
 
         return x, y
 
