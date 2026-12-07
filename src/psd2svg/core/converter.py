@@ -206,16 +206,19 @@ class Converter(
     def _layer_path(self, layer: layers.Layer) -> tuple[int, ...] | None:
         if self._layer_paths is None:
             self._layer_paths = {}
-            self._index_layers(self.psd, ())
+            self._index_layers(self.psd)
         return self._layer_paths.get(id(layer))
 
-    def _index_layers(self, group: Any, prefix: tuple[int, ...]) -> None:
+    def _index_layers(self, root: Any) -> None:
         assert self._layer_paths is not None
-        for index, layer in enumerate(group):
-            path = (*prefix, index)
-            self._layer_paths[id(layer)] = path
-            if isinstance(layer, (layers.Group, layers.Artboard)):
-                self._index_layers(layer, path)
+        pending: list[tuple[Any, tuple[int, ...]]] = [(root, ())]
+        while pending:
+            group, prefix = pending.pop()
+            for index, layer in enumerate(group):
+                path = (*prefix, index)
+                self._layer_paths[id(layer)] = path
+                if isinstance(layer, (layers.Group, layers.Artboard)):
+                    pending.append((layer, path))
 
     def auto_id(self, prefix: str = "") -> str:
         """Generate a unique ID for SVG elements."""

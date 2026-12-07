@@ -121,16 +121,19 @@ def test_nan_detail_deduplicates() -> None:
     assert len(collector.items) == 1
 
 
+@pytest.mark.parametrize(
+    "method", ["create_shape", "apply_vector_fill", "apply_vector_stroke"]
+)
 def test_clip_path_base_reports_against_its_layer(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
-    original = Converter.create_shape
+    original = getattr(Converter, method)
 
-    def create_shape(self, layer, **attrib):  # type: ignore[no-untyped-def]
-        self.report("test-case", "m")
-        return original(self, layer, **attrib)
+    def wrapper(self, layer, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.report(f"test-{method}", "m")
+        return original(self, layer, *args, **kwargs)
 
-    monkeypatch.setattr(Converter, "create_shape", create_shape)
+    monkeypatch.setattr(Converter, method, wrapper)
     psd = PSDImage.open(get_fixture("clipping/clipping-4-shape-mask-clippath.psd"))
     shape = next(
         layer
@@ -143,3 +146,4 @@ def test_clip_path_base_reports_against_its_layer(
 
     (item,) = converter.diagnostics.items
     assert item.layer == shape.name
+    assert item.layer_path is not None

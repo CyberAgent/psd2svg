@@ -557,13 +557,15 @@ class LayerConverter(ConverterProtocol):
         # NOTE: We actually need to apply the mask to the <clipPath> node
         # to combine effects, but SVG viewers have poor support for that.
 
-        self.apply_background_effects(layer, target, insert_before_target=False)
-        self.apply_vector_fill(layer, target)  # main filled shape.
-        self.apply_overlay_effects(layer, target)
+        with self.layer_context(layer):
+            self.apply_background_effects(layer, target, insert_before_target=False)
+            self.apply_vector_fill(layer, target)  # main filled shape.
+            self.apply_overlay_effects(layer, target)
         # Yield to the context block.
         yield {"clip-path": svg_utils.get_funciri(clip_path)}
-        self.apply_vector_stroke(layer, target)
-        self.apply_stroke_effect(layer, target)
+        with self.layer_context(layer):
+            self.apply_vector_stroke(layer, target)
+            self.apply_stroke_effect(layer, target)
 
     @contextlib.contextmanager
     def add_clip_mask(
