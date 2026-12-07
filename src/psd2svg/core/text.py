@@ -763,11 +763,16 @@ class TextConverter(ConverterProtocol):
         )
 
         paragraphs = list(text_setting)
+        first_spans = [
+            next((span for span in paragraph if span.text.strip("\r")), None)
+            for paragraph in paragraphs
+        ]
         use_point_bounds_midpoint = (
             text_setting.shape_type == ShapeType.POINT
             and text_setting.writing_direction == WritingDirection.HORIZONTAL_TB
             and not text_setting.has_warp()
             and all(paragraph.get_text_anchor() == "middle" for paragraph in paragraphs)
+            and all(span is None or span.style.kerning == 0 for span in first_spans)
         )
         baseline_reference_em = self._alignment_reference_size(
             paragraphs[0], text_setting
