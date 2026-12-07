@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Structured conversion diagnostics** (#542)
+  - `SVGDocument.diagnostics` holds `Diagnostic` records; converters report through `Converter.report()`, which also logs.
+
 - **Native SVG lines for simple Photoshop line shapes** (#522)
   - Filled straight lines without arrowheads, transforms, or effects become `<line>`; others, including aligned gradients and thin masked lines, stay paths.
 
