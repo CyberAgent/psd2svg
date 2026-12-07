@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Manual kerning on the first character positions the line** (#537)
   - Normalize the first drawable character's kerning to a font-relative line offset before the text transform.
-- **Center-aligned point text respects asymmetric local text bounds** (#527)
+- **Center-aligned point text respects asymmetric local text bounds** (#536)
   - Use the bounds midpoint as the local horizontal anchor before applying the layer transform.
 - **Vertical paragraph indents follow the text direction** (#525)
   - Start and end indents in `foreignObject` text use logical inline padding.
