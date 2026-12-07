@@ -717,16 +717,21 @@ class TextConverter(ConverterProtocol):
             return self._create_native_svg_text(text_setting)
 
     def _create_text_path_node(
-        self, text_setting: TypeSetting, text_node: ET.Element, text_anchor: str | None
+        self,
+        text_setting: TypeSetting,
+        text_node: ET.Element,
+        text_anchor: str | None,
+        warp_path: ET.Element | None = None,
     ) -> tuple[ET.Element, ET.Element]:
-        """Create SVG textPath element from a TypeLayer."""
-        defs = self.create_node("defs")
-        warp_path = self.create_node(
-            "path",
-            parent=defs,
-            d=text_setting.get_warp_path(),
-            id=self.auto_id("warp-path"),
-        )
+        """Create a paragraph's textPath, sharing the layer's path definition."""
+        if warp_path is None:
+            defs = self.create_node("defs")
+            warp_path = self.create_node(
+                "path",
+                parent=defs,
+                d=text_setting.get_warp_path(),
+                id=self.auto_id("warp-path"),
+            )
         # NOTE: Due to browser inconsistencies with textLength on textPath,
         # we only set textLength for extreme warp values to better match Photoshop.
         text_length = (
@@ -823,7 +828,7 @@ class TextConverter(ConverterProtocol):
         paragraph_offset_x = 0.0
         paragraph_offset_y = 0.0
 
-        with self.set_current(container_node):
+        with self.set_current(text_node):
             for i, paragraph in enumerate(paragraphs):
                 # The break before this paragraph advances by its own leading plus
                 # the spacing the two paragraphs ask for. The first paragraph sits
@@ -837,18 +842,33 @@ class TextConverter(ConverterProtocol):
                     )
                 else:
                     advance = (None, None)
+                paragraph_offset_x += advance[0] or 0.0
+                paragraph_offset_y += advance[1] or 0.0
+                if warp_path is not None and i > 0:
+                    container_node, _ = self._create_text_path_node(
+                        text_setting,
+                        text_node,
+                        paragraph.get_text_anchor(),
+                        warp_path,
+                    )
+                paragraph_advance = (
+                    (paragraph_offset_x, paragraph_offset_y)
+                    if warp_path is not None and i > 0
+                    else advance
+                )
                 line_offset = self._line_start_kerning_offset(
                     text_setting, paragraph, text_element_scale
                 )
-                paragraph_node = self._add_paragraph(
-                    text_setting,
-                    paragraph,
-                    baseline_reference_em=baseline_reference_em,
-                    first_paragraph=(i == 0),
-                    advance=advance,
-                    line_offset=line_offset,
-                    uses_native_positioning=uses_native_positioning,
-                )
+                with self.set_current(container_node):
+                    paragraph_node = self._add_paragraph(
+                        text_setting,
+                        paragraph,
+                        baseline_reference_em=baseline_reference_em,
+                        first_paragraph=(i == 0),
+                        advance=paragraph_advance,
+                        line_offset=line_offset,
+                        uses_native_positioning=uses_native_positioning,
+                    )
                 origin_x, origin_y = self._compute_paragraph_position(
                     text_setting, paragraph.get_text_anchor(), baseline_reference_em
                 )
@@ -859,8 +879,6 @@ class TextConverter(ConverterProtocol):
                 if uses_native_positioning:
                     origin_x += transform.tx
                     origin_y += transform.ty
-                paragraph_offset_x += advance[0] or 0.0
-                paragraph_offset_y += advance[1] or 0.0
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
                 previous_font_size: float | None = None
@@ -896,15 +914,16 @@ class TextConverter(ConverterProtocol):
 
         if text_setting.has_warp():
             # When there is <textPath>, we can only optimize at the paragraph level.
-            for child in container_node:
-                svg_utils.merge_common_child_attributes(
-                    child,
-                    excludes=_UNHOISTABLE_TEXT_ATTRIBUTES,
-                )
-                svg_utils.merge_consecutive_siblings(child)
-                svg_utils.merge_offset_siblings(child)
-                svg_utils.merge_singleton_children(child)
-                svg_utils.merge_attribute_less_children(child)
+            for text_path_node in text_node.findall("textPath"):
+                for child in text_path_node:
+                    svg_utils.merge_common_child_attributes(
+                        child,
+                        excludes=_UNHOISTABLE_TEXT_ATTRIBUTES,
+                    )
+                    svg_utils.merge_consecutive_siblings(child)
+                    svg_utils.merge_offset_siblings(child)
+                    svg_utils.merge_singleton_children(child)
+                    svg_utils.merge_attribute_less_children(child)
         else:
             svg_utils.merge_common_child_attributes(
                 text_node,

@@ -4007,6 +4007,7 @@ def test_text_style_uniform_scale_no_warning(
 # Arc Warping Tests
 
 
+@pytest.mark.parametrize("warp_value", [0.0, 50.0])
 @pytest.mark.parametrize(
     "justification, expected_anchor, expected_offset",
     [
@@ -4017,11 +4018,13 @@ def test_text_style_uniform_scale_no_warning(
 )
 def test_text_warp_start_offset_follows_justification(
     monkeypatch: pytest.MonkeyPatch,
+    warp_value: float,
     justification: Justification,
     expected_anchor: str | None,
     expected_offset: str,
 ) -> None:
     """Position warped text at the matching end or midpoint of its path."""
+    monkeypatch.setattr(TypeSetting, "warp_value", property(lambda self: warp_value))
     monkeypatch.setattr(
         ParagraphSheet,
         "justification",
@@ -4034,6 +4037,60 @@ def test_text_warp_start_offset_follows_justification(
     assert paragraph is not None
     assert text_path.attrib["startOffset"] == expected_offset
     assert paragraph.attrib.get("text-anchor") == expected_anchor
+    path = svg.find(".//defs/path[@id]")
+    assert path is not None
+    assert (" L" in path.attrib["d"]) == (warp_value == 0)
+
+
+@pytest.mark.parametrize("warp_value", [0.0, 50.0])
+def test_text_warp_aligns_each_paragraph_independently(
+    monkeypatch: pytest.MonkeyPatch, warp_value: float
+) -> None:
+    """Mixed paragraph alignments have their own offsets on one shared path."""
+    monkeypatch.setattr(TypeSetting, "warp_value", property(lambda self: warp_value))
+    original_iter = TypeSetting.__iter__
+
+    def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
+        original = next(original_iter(setting))
+        for justification in (
+            Justification.LEFT,
+            Justification.CENTER,
+            Justification.RIGHT,
+        ):
+            paragraph = deepcopy(original)
+            paragraph.style.properties["Justification"] = justification
+            yield paragraph
+
+    monkeypatch.setattr(TypeSetting, "__iter__", mixed_paragraphs)
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    paths = svg.findall(".//defs/path[@id]")
+    text_paths = svg.findall(".//text/textPath")
+    assert len(paths) == 1
+    assert len(text_paths) == 3
+    assert [node.attrib["startOffset"] for node in text_paths] == [
+        "0%",
+        "50%",
+        "100%",
+    ]
+    assert {node.attrib["href"] for node in text_paths} == {f"#{paths[0].attrib['id']}"}
+    paragraphs = [
+        paragraph
+        for node in text_paths
+        if (paragraph := node.find("tspan")) is not None
+    ]
+    assert len(paragraphs) == 3
+    assert [paragraph.attrib.get("text-anchor") for paragraph in paragraphs] == [
+        None,
+        "middle",
+        "end",
+    ]
+    # Separate textPaths need absolute block offsets rather than relative
+    # advances, which would otherwise stack against different origins.
+    _, setting = _first_text_setting("texts/text-warp-arc-h+50.psd")
+    leading = next(original_iter(setting)).compute_leading()
+    assert [float(paragraph.attrib["dy"]) for paragraph in paragraphs[1:]] == (
+        pytest.approx([leading, 2 * leading])
+    )
 
 
 @pytest.mark.parametrize(
