@@ -717,7 +717,7 @@ class TextConverter(ConverterProtocol):
             return self._create_native_svg_text(text_setting)
 
     def _create_text_path_node(
-        self, text_setting: TypeSetting, text_node: ET.Element
+        self, text_setting: TypeSetting, text_node: ET.Element, text_anchor: str | None
     ) -> tuple[ET.Element, ET.Element]:
         """Create SVG textPath element from a TypeLayer."""
         defs = self.create_node("defs")
@@ -735,10 +735,15 @@ class TextConverter(ConverterProtocol):
             and abs(text_setting.warp_value) > 50
             else None
         )
+        start_offset = {
+            None: "0%",
+            "middle": "50%",
+            "end": "100%",
+        }[text_anchor]
         text_path_node = self.create_node(
             "textPath",
             parent=text_node,
-            startOffset="50%",
+            startOffset=start_offset,
             href=svg_utils.get_uri(warp_path),
             lengthAdjust="spacingAndGlyphs",
             method="stretch",
@@ -810,7 +815,7 @@ class TextConverter(ConverterProtocol):
         warp_path = None
         if text_setting.has_warp():
             container_node, warp_path = self._create_text_path_node(
-                text_setting, text_node
+                text_setting, text_node, paragraphs[0].get_text_anchor()
             )
 
         # Paragraph baselines advance along the block axis. Keep the absolute offset

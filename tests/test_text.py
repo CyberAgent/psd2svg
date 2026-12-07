@@ -28,6 +28,7 @@ from psd2svg.core.text import (
 )
 from psd2svg.core.typesetting import (
     FontBaseline,
+    Justification,
     Paragraph,
     ParagraphSheet,
     Rectangle,
@@ -4004,6 +4005,35 @@ def test_text_style_uniform_scale_no_warning(
 
 
 # Arc Warping Tests
+
+
+@pytest.mark.parametrize(
+    "justification, expected_anchor, expected_offset",
+    [
+        (Justification.LEFT, None, "0%"),
+        (Justification.CENTER, "middle", "50%"),
+        (Justification.RIGHT, "end", "100%"),
+    ],
+)
+def test_text_warp_start_offset_follows_justification(
+    monkeypatch: pytest.MonkeyPatch,
+    justification: Justification,
+    expected_anchor: str | None,
+    expected_offset: str,
+) -> None:
+    """Position warped text at the matching end or midpoint of its path."""
+    monkeypatch.setattr(
+        ParagraphSheet,
+        "justification",
+        property(lambda self: justification),
+    )
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    text_path = svg.find(".//textPath")
+    assert text_path is not None
+    paragraph = text_path.find("tspan")
+    assert paragraph is not None
+    assert text_path.attrib["startOffset"] == expected_offset
+    assert paragraph.attrib.get("text-anchor") == expected_anchor
 
 
 @pytest.mark.parametrize(
