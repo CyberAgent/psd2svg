@@ -423,6 +423,12 @@ def _paragraph_spacing(previous: Paragraph, paragraph: Paragraph) -> float:
     return previous.style.space_after + paragraph.style.space_before
 
 
+def _visible_font_size(paragraph: Paragraph) -> float | None:
+    """Return the largest authored size on a line, excluding break characters."""
+    sizes = [span.style.font_size for span in paragraph.spans if span.text.strip("\r")]
+    return max(sizes) if sizes else None
+
+
 def _renders_content(paragraph: Paragraph) -> bool:
     """Whether a paragraph puts a line box on the page.
 
@@ -820,13 +826,18 @@ class TextConverter(ConverterProtocol):
 
         with self.set_current(container_node):
             for i, paragraph in enumerate(paragraphs):
-                # The break before this paragraph advances by its own leading plus
-                # the spacing the two paragraphs ask for. The first paragraph sits
-                # at the origin and has no break before it.
+                # A horizontal break also moves by the change in the largest
+                # visible authored font size. Character scaling does not change
+                # this adjustment in Photoshop.
                 if i > 0:
                     block_advance = paragraph.compute_leading() + _paragraph_spacing(
                         paragraphs[i - 1], paragraph
                     )
+                    if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
+                        previous_size = _visible_font_size(paragraphs[i - 1])
+                        next_size = _visible_font_size(paragraph)
+                        if previous_size is not None and next_size is not None:
+                            block_advance += next_size - previous_size
                     advance = _paragraph_advance(
                         text_setting.writing_direction, block_advance
                     )

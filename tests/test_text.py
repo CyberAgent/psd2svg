@@ -1951,13 +1951,94 @@ def test_foreignobject_strut_ignores_the_paragraph_break() -> None:
 
 
 def test_text_auto_leading_follows_each_paragraph_font_size() -> None:
-    """Each paragraph advances by its own font size, not the layer's first."""
+    """Each break includes its leading and the change in visible font size."""
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     tspans = svg.findall(".//text/tspan")
     assert len(tspans) == 4, "Fixture should have 4 paragraphs"
-    # Paragraphs run 16, 18.667, 21.333 and 24px; each advance is size * 1.2
+    # Paragraphs run 16, 18.667, 21.333 and 24px.
     advances = [float(tspan.attrib["dy"]) for tspan in tspans[1:]]
-    assert advances == pytest.approx([22.4, 25.6, 28.8])
+    assert advances == pytest.approx(
+        [22.4 + 8 / 3, 25.6 + 8 / 3, 28.8 + 8 / 3], abs=0.01
+    )
+
+
+@pytest.mark.parametrize("vertical_scale", [1.0, 1.5])
+def test_native_break_uses_manual_leading_and_unscaled_size_difference(
+    monkeypatch: pytest.MonkeyPatch, vertical_scale: float
+) -> None:
+    """Character scale does not multiply the authored size difference."""
+    monkeypatch.setattr(StyleSheet, "compute_leading", lambda self, _: 30.0)
+    monkeypatch.setattr(
+        StyleSheet,
+        "vertical_scale",
+        property(lambda self: vertical_scale),
+    )
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 4
+    assert [float(line.attrib["dy"]) for line in lines[1:]] == pytest.approx(
+        [30 + 8 / 3] * 3, abs=0.01
+    )
+
+
+def test_native_break_size_excludes_carriage_return() -> None:
+    """A break character's own style cannot determine the line size."""
+    paragraph = Paragraph(
+        style=ParagraphSheet(name="", default_style_sheet=0, properties={}),
+        spans=[
+            Span(0, 1, "X", StyleSheet(name="", style_sheet_data={"FontSize": 32})),
+            Span(1, 2, "\r", StyleSheet(name="", style_sheet_data={"FontSize": 100})),
+        ],
+    )
+    assert text_module._visible_font_size(paragraph) == 32
+    assert (
+        text_module._visible_font_size(
+            Paragraph(style=paragraph.style, spans=paragraph.spans[1:])
+        )
+        is None
+    )
+
+
+def test_native_break_advance_handles_decreasing_and_mixed_sizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A break uses the largest visible run on each side, in either direction."""
+    fixture = "texts/font-sizes-1.psd"
+    original_iter = TypeSetting.__iter__
+
+    def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
+        paragraphs = list(original_iter(setting))
+        # The break run and a smaller visible run must not set the line maximum.
+        first = paragraphs[0]
+        first.spans.insert(
+            0,
+            Span(
+                0,
+                1,
+                "X",
+                StyleSheet(name="", style_sheet_data={"FontSize": 8}),
+            ),
+        )
+        first.spans[-1].style.style_sheet_data["FontSize"] = 80
+        yield from reversed(paragraphs)
+
+    monkeypatch.setattr(TypeSetting, "__iter__", mixed_paragraphs)
+    _, setting = _first_text_setting(fixture)
+    paragraphs = list(setting)
+    svg = convert_psd_to_svg(fixture)
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == len(paragraphs) == 4
+    for index in range(1, len(lines)):
+        previous_size = max(
+            span.style.font_size
+            for span in paragraphs[index - 1]
+            if span.text.strip("\r")
+        )
+        next_size = max(
+            span.style.font_size for span in paragraphs[index] if span.text.strip("\r")
+        )
+        expected = paragraphs[index].compute_leading() + next_size - previous_size
+        assert float(lines[index].attrib["dy"]) == pytest.approx(expected, abs=0.01)
 
 
 def test_text_auto_leading_advances_vertical_columns(
