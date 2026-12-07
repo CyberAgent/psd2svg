@@ -11,6 +11,7 @@ from psd2svg import image_utils, svg_utils
 from psd2svg.core import font_utils
 from psd2svg.core.converter import Converter
 from psd2svg.core.font_utils import FontInfo
+from psd2svg.diagnostics import Diagnostic
 from psd2svg.rasterizer import BaseRasterizer, ResvgRasterizer
 from psd2svg.resource_limits import ResourceLimits
 from psd2svg.timeout_utils import with_timeout
@@ -49,6 +50,7 @@ class SVGDocument:
 
     svg: ET.Element
     images: dict[str, Image.Image] = dataclasses.field(default_factory=dict)
+    diagnostics: list[Diagnostic] = dataclasses.field(default_factory=list)
     # Note: fonts property removed - PostScript names stored directly in SVG
     # font-family attributes
     _font_data_cache: dict[str, str] = dataclasses.field(
@@ -196,6 +198,7 @@ class SVGDocument:
         document = SVGDocument(
             svg=converter.svg,
             images=converter.images,
+            diagnostics=converter.diagnostics.items,
         )
 
         return document

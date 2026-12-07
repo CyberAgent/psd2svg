@@ -96,7 +96,8 @@ class LayerConverter(ConverterProtocol):
         layer_fn = registry.get(type(layer), self.add_pixel)
         if isinstance(layer, layers.ShapeLayer) and not is_vector_shape(layer):
             layer_fn = self.add_pixel
-        return layer_fn(layer, depth=depth, **attrib)
+        with self.layer_context(layer):
+            return layer_fn(layer, depth=depth, **attrib)
 
     def add_artboard(
         self, layer: layers.Artboard, depth: int = 0, **attrib: str
@@ -543,7 +544,7 @@ class LayerConverter(ConverterProtocol):
             clip_path = self.create_node(
                 "clipPath", id=self.auto_id("clip"), class_="clipping"
             )
-        with self.set_current(clip_path):
+        with self.set_current(clip_path), self.layer_context(layer):
             target = self.create_shape(
                 layer,
                 title=layer.name,

@@ -5,6 +5,7 @@ from typing import Any, Iterator
 
 from PIL import Image
 from psd_tools import PSDImage
+from psd_tools.api import layers
 
 from psd2svg import svg_utils
 from psd2svg.core.adjustment import AdjustmentConverter
@@ -14,6 +15,7 @@ from psd2svg.core.layer import LayerConverter
 from psd2svg.core.paint import PaintConverter
 from psd2svg.core.shape import ShapeConverter
 from psd2svg.core.text import TextConverter
+from psd2svg.diagnostics import DetailValue, Diagnostic, DiagnosticCollector, Severity
 from psd2svg.resource_limits import ResourceLimits
 
 logger = logging.getLogger(__name__)
@@ -128,6 +130,10 @@ class Converter(
         # crop_layers_to_canvas must not crop any layer beneath one.
         self._effects_ancestor_depth = 0
 
+        self.diagnostics = DiagnosticCollector()
+        self._layer_stack: list[layers.Layer] = []
+        self._layer_paths: dict[int, tuple[int, ...]] | None = None
+
         # Initialize the SVG root element.
         self.svg = svg_utils.create_node(
             "svg",
@@ -166,6 +172,50 @@ class Converter(
             )
         else:
             self.add_children(self.psd)
+
+    def report(
+        self,
+        code: str,
+        message: str,
+        *,
+        severity: Severity = Severity.NOTE,
+        **detail: DetailValue,
+    ) -> None:
+        """Record a diagnostic for the layer being converted, and log it."""
+        layer = self._layer_stack[-1] if self._layer_stack else None
+        self.diagnostics.add(
+            Diagnostic(
+                code=code,
+                severity=severity,
+                message=message,
+                layer=layer.name if layer is not None else None,
+                layer_path=self._layer_path(layer) if layer is not None else None,
+                detail=detail,
+            )
+        )
+
+    @contextlib.contextmanager
+    def layer_context(self, layer: layers.Layer) -> Iterator[None]:
+        """Attribute diagnostics reported inside the block to the layer."""
+        self._layer_stack.append(layer)
+        try:
+            yield
+        finally:
+            self._layer_stack.pop()
+
+    def _layer_path(self, layer: layers.Layer) -> tuple[int, ...] | None:
+        if self._layer_paths is None:
+            self._layer_paths = {}
+            self._index_layers(self.psd, ())
+        return self._layer_paths.get(id(layer))
+
+    def _index_layers(self, group: Any, prefix: tuple[int, ...]) -> None:
+        assert self._layer_paths is not None
+        for index, layer in enumerate(group):
+            path = (*prefix, index)
+            self._layer_paths[id(layer)] = path
+            if isinstance(layer, (layers.Group, layers.Artboard)):
+                self._index_layers(layer, path)
 
     def auto_id(self, prefix: str = "") -> str:
         """Generate a unique ID for SVG elements."""

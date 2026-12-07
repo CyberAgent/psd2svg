@@ -20,6 +20,20 @@ SVGDocument
    :undoc-members:
    :show-inheritance:
 
+Diagnostics
+~~~~~~~~~~~
+
+``SVGDocument.diagnostics`` lists the conversions that the SVG cannot
+reproduce faithfully, one entry per case and layer.
+
+.. autoclass:: psd2svg.Diagnostic
+   :members:
+   :undoc-members:
+
+.. autoclass:: psd2svg.Severity
+   :members:
+   :undoc-members:
+
 Rasterizers
 -----------
 
