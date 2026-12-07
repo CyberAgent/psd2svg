@@ -147,3 +147,16 @@ def test_clip_path_base_reports_against_its_layer(
     (item,) = converter.diagnostics.items
     assert item.layer == shape.name
     assert item.layer_path is not None
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [(1, 1.0, True), (0.0, -0.0, True), (1, "1", False), (1, 2, False)],
+)
+def test_numerically_equal_details_deduplicate(
+    a: object, b: object, same: bool
+) -> None:
+    collector = DiagnosticCollector()
+    for value in (a, b):
+        collector.add(Diagnostic("c", Severity.NOTE, "m", detail={"x": value}))  # type: ignore[dict-item]
+    assert len(collector.items) == (1 if same else 2)

@@ -2,6 +2,7 @@
 
 import enum
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -9,6 +10,18 @@ from types import MappingProxyType
 logger = logging.getLogger(__name__)
 
 DetailValue = str | float | int
+
+
+def _canonical(value: DetailValue) -> tuple[str, object]:
+    """Hashable form in which equal numbers match and NaN equals NaN."""
+    if isinstance(value, str):
+        return ("str", value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return ("num", "nan")
+        if value.is_integer():
+            return ("num", int(value))
+    return ("num", value)
 
 
 class Severity(enum.IntEnum):
@@ -57,7 +70,7 @@ class Diagnostic:
         return (
             self.code,
             self.layer_path,
-            tuple(sorted((k, repr(v)) for k, v in self.detail.items())),
+            tuple(sorted((k, _canonical(v)) for k, v in self.detail.items())),
         )
 
 
