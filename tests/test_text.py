@@ -1074,25 +1074,209 @@ def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
     assert float(tspan.attrib["dy"]) == pytest.approx(-5.0)
 
 
-def test_manual_kerning_resets_at_paragraph_boundary(
+def test_manual_kerning_at_line_start_offsets_each_paragraph(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Test that a previous paragraph cannot supply a kerning em reference."""
+    """First-character kerning moves each line by its own font-relative offset."""
+    fixture = "texts/font-sizes-1.psd"
+    original = convert_psd_to_svg(fixture)
+    original_paragraphs = original.findall(".//text/tspan")
     monkeypatch.setattr(StyleSheet, "kerning", property(lambda style: -100))
+    paragraphs = convert_psd_to_svg(fixture).findall(".//text/tspan")
 
-    svg = convert_psd_to_svg("texts/style-kerning-manual.psd")
+    assert len(paragraphs) == len(original_paragraphs) == 4
+    for paragraph, original_paragraph in zip(paragraphs, original_paragraphs):
+        font_size = float(paragraph.attrib["font-size"])
+        assert float(paragraph.attrib["x"]) - float(
+            original_paragraph.attrib["x"]
+        ) == pytest.approx(-0.1 * font_size, abs=0.01)
+        assert paragraph.attrib.get("dx") is None
 
-    # Each paragraph starts with a non-zero manual value under the patch, but
-    # neither has a preceding drawable character at that boundary. Later
-    # characters still kern normally, and optimizer merging serializes the first
-    # character's missing offset as zero.
-    offsets = []
-    for paragraph in svg.findall(".//text/tspan"):
-        dx = paragraph.attrib.get("dx")
-        if dx is not None:
-            offsets.append(dx)
-            assert float(dx.split()[0]) == 0.0
-    assert offsets
+
+@pytest.mark.parametrize("scale", [1.0, 1.5, 3.0])
+def test_manual_kerning_line_offset_follows_layer_scale(
+    monkeypatch: pytest.MonkeyPatch, scale: float
+) -> None:
+    """The local em offset receives the layer scale exactly once."""
+    fixture = "texts/font-sizes-1.psd"
+    psdimage, setting = _first_text_setting(fixture)
+    transform = setting.transform
+    monkeypatch.setattr(
+        TypeSetting,
+        "transform",
+        property(
+            lambda self: Transform(scale, 0, 0, scale, transform.tx, transform.ty)
+        ),
+    )
+    original = SVGDocument.from_psd(psdimage).svg.findall(".//text/tspan")
+    monkeypatch.setattr(StyleSheet, "kerning", property(lambda style: -100))
+    shifted = SVGDocument.from_psd(psdimage).svg.findall(".//text/tspan")
+
+    assert len(shifted) == len(original) == 4
+    for index, (line, baseline) in enumerate(zip(shifted, original)):
+        source_size = (16.0, 18.66667, 21.33333, 24.0)[index]
+        assert float(line.attrib.get("x", "0")) - float(
+            baseline.attrib.get("x", "0")
+        ) == (pytest.approx(-0.1 * source_size * scale, abs=0.02))
+
+
+def test_manual_kerning_line_offset_uses_first_drawable_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty run cannot supply the line's kerning or reference em."""
+    fixture = "texts/font-sizes-1.psd"
+    original_iter = TypeSetting.__iter__
+
+    def iter_with_empty_start(setting: TypeSetting) -> Iterator[Paragraph]:
+        for paragraph in original_iter(setting):
+            first = paragraph.spans[0]
+            empty_data = dict(first.style.style_sheet_data)
+            empty_data.update(FontSize=999, Kerning=500)
+            paragraph.spans.insert(
+                0,
+                Span(
+                    first.start,
+                    first.start,
+                    "",
+                    StyleSheet(name="", style_sheet_data=empty_data),
+                ),
+            )
+            first.style.style_sheet_data["Kerning"] = -100
+            yield paragraph
+
+    baseline = convert_psd_to_svg(fixture).findall(".//text/tspan")
+    monkeypatch.setattr(TypeSetting, "__iter__", iter_with_empty_start)
+    shifted = convert_psd_to_svg(fixture).findall(".//text/tspan")
+    assert len(shifted) == len(baseline) == 4
+    for line, original in zip(shifted, baseline):
+        size = float(original.attrib["font-size"])
+        assert float(line.attrib["x"]) - float(original.attrib["x"]) == (
+            pytest.approx(-0.1 * size, abs=0.01)
+        )
+
+
+def test_manual_kerning_line_offset_uses_first_mixed_font_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later, larger run does not set the first character's offset."""
+    fixture = "texts/style-kerning-manual.psd"
+    original_iter = TypeSetting.__iter__
+
+    def iter_with_mixed_sizes(setting: TypeSetting) -> Iterator[Paragraph]:
+        for index, paragraph in enumerate(original_iter(setting)):
+            if index == 1:
+                paragraph.spans[0].style.style_sheet_data.update(
+                    FontSize=20, Kerning=-100
+                )
+                paragraph.spans[1].style.style_sheet_data["FontSize"] = 80
+            yield paragraph
+
+    original = convert_psd_to_svg(fixture).findall(".//text/tspan")
+    monkeypatch.setattr(TypeSetting, "__iter__", iter_with_mixed_sizes)
+    shifted = convert_psd_to_svg(fixture).findall(".//text/tspan")
+
+    assert float(shifted[1].attrib["x"]) - float(original[1].attrib["x"]) == (
+        pytest.approx(-2.0, abs=0.01)
+    )
+    runs = {run.text: run for run in shifted[1] if run.text}
+    assert float(runs["o"].attrib["dx"]) == pytest.approx(-0.5, abs=0.01)
+
+
+def test_manual_kerning_line_offset_uses_vertical_inline_axis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At the start of a vertical column the offset changes y, not x."""
+    fixture = "texts/font-sizes-1.psd"
+    monkeypatch.setattr(
+        TypeSetting,
+        "writing_direction",
+        property(lambda self: WritingDirection.VERTICAL_RL),
+    )
+    baseline = convert_psd_to_svg(fixture).findall(".//text/tspan")
+    monkeypatch.setattr(StyleSheet, "kerning", property(lambda style: -100))
+    shifted = convert_psd_to_svg(fixture).findall(".//text/tspan")
+
+    assert len(shifted) == len(baseline) == 4
+    for line, original in zip(shifted, baseline):
+        size = float(line.attrib["font-size"])
+        assert float(line.attrib["y"]) - float(original.attrib["y"]) == (
+            pytest.approx(-0.1 * size, abs=0.01)
+        )
+        assert line.attrib.get("dx") == original.attrib.get("dx")
+
+
+def test_manual_kerning_line_offset_matches_photoshop_rendered_ink() -> None:
+    """Photoshop's 250/1000 em shift is 20 px for both 80 px line starts."""
+    # Both PSDs were saved by Photoshop 2026 from the same text layer. The
+    # second was made by setting its kerning to zero in Photoshop. The other
+    # layers are identical; measure the target layer's Photoshop raster.
+    images = [
+        PSDImage.open(get_fixture(f"texts/line-start-kerning-{value}.psd"))
+        for value in (0, 250)
+    ]
+    layers = []
+    for image in images:
+        layer = next(layer for layer in image.descendants() if layer.name == "AA AAA A")
+        assert isinstance(layer, TypeLayer)
+        layers.append(layer)
+    assert layers[0].text == layers[1].text == "AA\rAAA\rA"
+    assert layers[0].transform == layers[1].transform
+    style_run = layers[1].engine_dict["StyleRun"]
+    assert [
+        (
+            run["StyleSheet"]["StyleSheetData"]["Kerning"],
+            run["StyleSheet"]["StyleSheetData"]["FontSize"],
+        )
+        for run in style_run["RunArray"]
+    ] == [(250, 80), (0, 50), (250, 80), (0, 50)]
+
+    def row_ink_bounds(layer: TypeLayer, top: int, bottom: int) -> tuple[int, int]:
+        rendered = layer.topil()
+        assert rendered is not None
+        alpha = np.asarray(rendered.convert("RGBA"))[..., 3]
+        row_alpha = alpha[top - layer.top : bottom - layer.top]
+        _, columns = np.where(row_alpha > 128)
+        positions = [int(column) for column in columns]
+        return layer.left + min(positions), layer.left + max(positions)
+
+    # Line 2 follows a 50 px character, but its first character is 80 px.
+    # The third line is a zero-kerning control. These are Photoshop pixels,
+    # independent of the SVG conversion and of the SVG rasterizer's fonts.
+    row_ranges = [(39, 100), (130, 225), (225, 255)]
+    photoshop_shifts = [
+        tuple(
+            shifted - original
+            for shifted, original in zip(
+                row_ink_bounds(layers[1], *rows), row_ink_bounds(layers[0], *rows)
+            )
+        )
+        for rows in row_ranges
+    ]
+    assert photoshop_shifts == [(20, 20), (20, 20), (0, 0)]
+
+    # The PSDs' embedded Photoshop composites change on both affected lines.
+    composites = []
+    for image in images:
+        composite = image.topil()
+        assert composite is not None
+        composites.append(np.asarray(composite.convert("RGBA")))
+    assert np.any(composites[0][39:100] != composites[1][39:100])
+    assert np.any(composites[0][130:225] != composites[1][130:225])
+    assert np.array_equal(composites[0][225:240], composites[1][225:240])
+
+    paragraphs = [
+        next(
+            text.findall("tspan")
+            for text in SVGDocument.from_psd(image).svg.findall(".//text")
+            if len(text.findall("tspan")) == 3
+        )
+        for image in images
+    ]
+    svg_shifts = [
+        float(shifted.attrib["x"]) - float(original.attrib["x"])
+        for original, shifted in zip(*paragraphs)
+    ]
+    assert svg_shifts == pytest.approx([20, 20, 0])
 
 
 @pytest.mark.parametrize(

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Manual kerning on the first character positions the line** (#537)
+  - Normalize the first drawable character's kerning to a font-relative line offset before the text transform.
 - **Vertical paragraph indents follow the text direction** (#525)
   - Start and end indents in `foreignObject` text use logical inline padding.
 - **Restore SVG element names after loading an exported document** (#502)
