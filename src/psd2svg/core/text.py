@@ -602,11 +602,11 @@ def _isolate_trailing_letter_spacing(
     """Take the tracking out of the letter spacing after the final character.
 
     Letter spacing is added after every character, the last one included, and
-    ``text-anchor="middle"`` and ``"end"`` count that trailing advance when they
-    place the line. Photoshop tracking only separates glyphs, so the line ends
-    up shifted. Emitting the final character in its own run without the tracking
-    removes the trailing advance instead of compensating for it, which also
-    settles the disagreement between renderers over whether it exists at all.
+    the line's advance width includes that extra spacing. ``text-anchor`` also
+    counts it when placing centered and right-aligned lines. Photoshop tracking
+    only separates glyphs, so the SVG line would be too wide. Emitting the final
+    character in its own run without tracking removes the trailing advance,
+    which also settles the disagreement between renderers over its placement.
 
     Args:
         paragraph_node: Paragraph tspan whose spans have already been added.
@@ -879,12 +879,11 @@ class TextConverter(ConverterProtocol):
                     if span.text.strip("\r"):
                         previous_font_size = emitted.font_size
                         final_span = emitted
-                # An anchored line is placed by its advance width, which counts
-                # the tracking that follows its last character.
-                if final_span is not None and paragraph.get_text_anchor() in (
-                    "middle",
-                    "end",
-                ):
+                # SVG counts tracking after the last character in the line's
+                # advance width, even though Photoshop applies tracking only
+                # between characters. Remove it for every alignment so the
+                # emitted line has the same width as the Photoshop line.
+                if final_span is not None:
                     _isolate_trailing_letter_spacing(
                         paragraph_node, final_span.trailing_letter_spacing
                     )
