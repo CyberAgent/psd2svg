@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Native text lines keep their position when font size changes across a break** (#533)
-  - Include the change in visible font size alongside leading and paragraph spacing.
+- **Native text lines keep their position when font size changes across a break** (#539)
+  - Correct manual-leading lines across empty breaks and in vertical writing.
 - **Manual kerning on the first character positions the line** (#537)
   - Normalize the first drawable character's kerning to a font-relative line offset before the text transform.
 - **Vertical paragraph indents follow the text direction** (#525)

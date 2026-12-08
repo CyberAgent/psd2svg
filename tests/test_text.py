@@ -44,6 +44,7 @@ from psd2svg.eval import compare_raster_images
 from psd2svg.rasterizer import PlaywrightRasterizer, ResvgRasterizer
 from tests.conftest import (
     get_fixture,
+    has_font,
     requires_arial,
     requires_noto_sans_cjk,
     requires_playwright,
@@ -1951,14 +1952,32 @@ def test_foreignobject_strut_ignores_the_paragraph_break() -> None:
 
 
 def test_text_auto_leading_follows_each_paragraph_font_size() -> None:
-    """Each break includes its leading and the change in visible font size."""
+    """Auto leading already accounts for each line's authored font size."""
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     tspans = svg.findall(".//text/tspan")
-    assert len(tspans) == 4, "Fixture should have 4 paragraphs"
-    # Paragraphs run 16, 18.667, 21.333 and 24px.
-    advances = [float(tspan.attrib["dy"]) for tspan in tspans[1:]]
-    assert advances == pytest.approx(
-        [22.4 + 8 / 3, 25.6 + 8 / 3, 28.8 + 8 / 3], abs=0.01
+    assert len(tspans) == 4
+    assert [float(tspan.attrib["dy"]) for tspan in tspans[1:]] == pytest.approx(
+        [22.4, 25.6, 28.8]
+    )
+
+
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_auto_leading_ink_positions_match_photoshop() -> None:
+    """The PSD composite shows no extra size-difference advance for auto leading."""
+    psdimage = PSDImage.open(get_fixture("texts/font-sizes-1.psd"))
+    rendered = SVGDocument.from_psd(psdimage).rasterize(rasterizer=ResvgRasterizer())
+
+    def line_tops(image: Image.Image) -> list[int]:
+        ink = np.asarray(image.convert("RGB")).min(axis=2) < 100
+        rows = np.flatnonzero(ink.any(axis=1))
+        groups = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
+        return [int(group[0]) for group in groups if len(group)]
+
+    reference = line_tops(psdimage.composite())
+    actual = line_tops(rendered)
+    assert len(reference) == len(actual) == 4
+    assert [value - actual[0] for value in actual] == pytest.approx(
+        [value - reference[0] for value in reference], abs=2
     )
 
 
@@ -1966,12 +1985,11 @@ def test_text_auto_leading_follows_each_paragraph_font_size() -> None:
 def test_native_break_uses_manual_leading_and_unscaled_size_difference(
     monkeypatch: pytest.MonkeyPatch, vertical_scale: float
 ) -> None:
-    """Character scale does not multiply the authored size difference."""
-    monkeypatch.setattr(StyleSheet, "compute_leading", lambda self, _: 30.0)
+    """Manual leading adds the authored size change, regardless of character scale."""
+    monkeypatch.setattr(StyleSheet, "auto_leading", property(lambda self: False))
+    monkeypatch.setattr(StyleSheet, "leading", property(lambda self: 30.0))
     monkeypatch.setattr(
-        StyleSheet,
-        "vertical_scale",
-        property(lambda self: vertical_scale),
+        StyleSheet, "vertical_scale", property(lambda self: vertical_scale)
     )
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     lines = svg.findall(".//text/tspan")
@@ -1981,64 +1999,90 @@ def test_native_break_uses_manual_leading_and_unscaled_size_difference(
     )
 
 
-def test_native_break_size_excludes_carriage_return() -> None:
-    """A break character's own style cannot determine the line size."""
-    paragraph = Paragraph(
-        style=ParagraphSheet(name="", default_style_sheet=0, properties={}),
-        spans=[
-            Span(0, 1, "X", StyleSheet(name="", style_sheet_data={"FontSize": 32})),
-            Span(1, 2, "\r", StyleSheet(name="", style_sheet_data={"FontSize": 100})),
-        ],
-    )
-    assert text_module._visible_font_size(paragraph) == 32
-    assert (
-        text_module._visible_font_size(
-            Paragraph(style=paragraph.style, spans=paragraph.spans[1:])
-        )
-        is None
-    )
-
-
-def test_native_break_advance_handles_decreasing_and_mixed_sizes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A break uses the largest visible run on each side, in either direction."""
-    fixture = "texts/font-sizes-1.psd"
-    original_iter = TypeSetting.__iter__
-
-    def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
-        paragraphs = list(original_iter(setting))
-        # The break run and a smaller visible run must not set the line maximum.
-        first = paragraphs[0]
-        first.spans.insert(
+def _manual_line(*runs: tuple[str, float]) -> Paragraph:
+    """Build a line with 30px manual leading and explicit visible run sizes."""
+    spans = [
+        Span(
             0,
-            Span(
-                0,
-                1,
-                "X",
-                StyleSheet(name="", style_sheet_data={"FontSize": 8}),
+            len(content),
+            content,
+            StyleSheet(
+                name="",
+                style_sheet_data={
+                    "FontSize": size,
+                    "AutoLeading": False,
+                    "Leading": 30.0,
+                },
             ),
         )
-        first.spans[-1].style.style_sheet_data["FontSize"] = 80
-        yield from reversed(paragraphs)
+        for content, size in runs
+    ]
+    return Paragraph(
+        style=ParagraphSheet(name="", default_style_sheet=0, properties={}),
+        spans=spans,
+    )
 
-    monkeypatch.setattr(TypeSetting, "__iter__", mixed_paragraphs)
-    _, setting = _first_text_setting(fixture)
-    paragraphs = list(setting)
-    svg = convert_psd_to_svg(fixture)
+
+def test_native_break_size_excludes_carriage_return() -> None:
+    """A break character's own style cannot determine the line size."""
+    paragraph = _manual_line(("X", 32.0), ("\r", 100.0))
+    assert text_module._visible_font_size(paragraph) == 32.0
+    assert text_module._visible_font_size(_manual_line(("\r", 100.0))) is None
+
+
+@pytest.mark.parametrize(
+    "direction, axis, expected",
+    [
+        (WritingDirection.HORIZONTAL_TB, "dy", [30.0, 46.0, 14.0]),
+        (WritingDirection.VERTICAL_RL, "dx", [-30.0, -46.0, -14.0]),
+    ],
+)
+def test_native_break_handles_empty_and_mixed_size_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    direction: WritingDirection,
+    axis: str,
+    expected: list[float],
+) -> None:
+    """A blank line keeps the last visible size for the following break."""
+    paragraphs = [
+        _manual_line(("A", 16.0), ("\r", 100.0)),
+        _manual_line(("\r", 100.0)),
+        _manual_line(("B", 8.0), ("C", 32.0), ("\r", 100.0)),
+        _manual_line(("D", 16.0)),
+    ]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    monkeypatch.setattr(
+        TypeSetting, "writing_direction", property(lambda self: direction)
+    )
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     lines = svg.findall(".//text/tspan")
-    assert len(lines) == len(paragraphs) == 4
-    for index in range(1, len(lines)):
-        previous_size = max(
-            span.style.font_size
-            for span in paragraphs[index - 1]
-            if span.text.strip("\r")
-        )
-        next_size = max(
-            span.style.font_size for span in paragraphs[index] if span.text.strip("\r")
-        )
-        expected = paragraphs[index].compute_leading() + next_size - previous_size
-        assert float(lines[index].attrib["dy"]) == pytest.approx(expected, abs=0.01)
+    assert len(lines) == 4
+    assert [float(line.attrib[axis]) for line in lines[1:]] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "direction", [WritingDirection.HORIZONTAL_TB, WritingDirection.VERTICAL_RL]
+)
+def test_foreignobject_mixed_size_paragraphs_use_css_line_boxes(
+    monkeypatch: pytest.MonkeyPatch, direction: WritingDirection
+) -> None:
+    """Keep the CSS layout for mixed sizes instead of adding a guessed margin."""
+    paragraphs = [_manual_line(("A", 16.0)), _manual_line(("B", 32.0))]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    monkeypatch.setattr(
+        TypeSetting, "writing_direction", property(lambda self: direction)
+    )
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
+    svg = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    ).svg
+    nodes = svg.findall(".//{http://www.w3.org/1999/xhtml}p")
+    assert len(nodes) == 2
+    first, second = (_parse_style_string(node.attrib["style"]) for node in nodes)
+    assert first["font-size"] == "16px"
+    assert second["font-size"] == "32px"
+    assert first["line-height"] == second["line-height"] == "30px"
+    assert "margin-block-start" not in second
 
 
 def test_text_auto_leading_advances_vertical_columns(

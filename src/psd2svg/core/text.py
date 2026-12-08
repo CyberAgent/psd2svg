@@ -429,6 +429,13 @@ def _visible_font_size(paragraph: Paragraph) -> float | None:
     return max(sizes) if sizes else None
 
 
+def _has_manual_leading(paragraph: Paragraph) -> bool:
+    """Whether every visible run uses an authored leading value."""
+    return all(
+        not span.style.auto_leading for span in paragraph.spans if span.text.strip("\r")
+    )
+
+
 def _renders_content(paragraph: Paragraph) -> bool:
     """Whether a paragraph puts a line box on the page.
 
@@ -823,26 +830,35 @@ class TextConverter(ConverterProtocol):
         # so per-span transforms can be anchored at the rendered paragraph origin.
         paragraph_offset_x = 0.0
         paragraph_offset_y = 0.0
+        previous_visible_size: float | None = None
+        previous_uses_manual_leading = False
 
         with self.set_current(container_node):
             for i, paragraph in enumerate(paragraphs):
-                # A horizontal break also moves by the change in the largest
-                # visible authored font size. Character scaling does not change
-                # this adjustment in Photoshop.
+                # With manual leading, Photoshop also advances by the change in
+                # visible authored size. Keep the last visible line's size across
+                # empty paragraphs; auto leading already accounts for this change.
+                visible_size = _visible_font_size(paragraph)
+                uses_manual_leading = _has_manual_leading(paragraph)
                 if i > 0:
                     block_advance = paragraph.compute_leading() + _paragraph_spacing(
                         paragraphs[i - 1], paragraph
                     )
-                    if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
-                        previous_size = _visible_font_size(paragraphs[i - 1])
-                        next_size = _visible_font_size(paragraph)
-                        if previous_size is not None and next_size is not None:
-                            block_advance += next_size - previous_size
+                    if (
+                        previous_visible_size is not None
+                        and visible_size is not None
+                        and previous_uses_manual_leading
+                        and uses_manual_leading
+                    ):
+                        block_advance += visible_size - previous_visible_size
                     advance = _paragraph_advance(
                         text_setting.writing_direction, block_advance
                     )
                 else:
                     advance = (None, None)
+                if visible_size is not None:
+                    previous_visible_size = visible_size
+                    previous_uses_manual_leading = uses_manual_leading
                 line_offset = self._line_start_kerning_offset(
                     text_setting, paragraph, text_element_scale
                 )
