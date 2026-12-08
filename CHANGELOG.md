@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Tracked text can render wider than in Photoshop** (#529)
+  - Remove trailing tracking from left-aligned SVG lines as well as centered and right-aligned lines, while preserving terminal ASCII kerning pairs in the resolved font.
 - **Manual kerning on the first character positions the line** (#537)
   - Normalize the first drawable character's kerning to a font-relative line offset before the text transform.
 - **Center-aligned point text respects asymmetric local text bounds** (#536)

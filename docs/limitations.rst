@@ -574,6 +574,13 @@ including the Playwright rasterizer, but not in resvg output. This support does
 not reproduce Photoshop's proprietary optical kerning adjustments, so text that
 uses optical kerning can still have different glyph positions.
 
+Removing the final SVG tracking increment requires splitting the last character
+into a separate text run. That split can drop a font kerning pair such as ``AV``
+in Chromium. When the resolved font has a kerning adjustment for the final
+ASCII pair, the converter keeps the run intact to preserve glyph positions. In that
+case, SVG's measured advance may still include one extra tracking increment,
+although the visible glyph width remains unchanged.
+
 Even with a font that provides ``palt``, browser output may differ at the end
 of a line or style run. The feature can change both a glyph's placement and its
 advance, including for the final glyph. Photoshop's automatic kerning and
