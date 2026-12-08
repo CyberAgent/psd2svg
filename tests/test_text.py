@@ -956,6 +956,7 @@ def test_text_style_kerning() -> None:
     # Kerning collapses into per-character dx lists on the second paragraph.
     tspans_with_dx = svg.findall(".//tspan[@dx]")
     assert len(tspans_with_dx) == 2
+    assert [tspan.text for tspan in tspans_with_dx] == ["Lorem Ipsu", "m"]
 
     # Each dx list has at most one value per character of its own run.
     # It may be shorter because trailing zero offsets are trimmed (dx defaults
@@ -965,6 +966,8 @@ def test_text_style_kerning() -> None:
         values = [float(value) for value in tspan.attrib["dx"].split()]
         assert 0 < len(values) <= len(tspan.text or "")
         dx_values.extend(values)
+    assert len(tspans_with_dx[0].attrib["dx"].split()) == 10
+    assert tspans_with_dx[1].attrib["dx"] == "-1.6"
 
     # The second paragraph has 8 characters with non-zero (tighter) kerning;
     # all kerning values in the fixture are negative.
@@ -1468,6 +1471,55 @@ def test_tracked_svg_line_width_matches_photoshop_gap_count() -> None:
     assert widths[1] - widths[0] == pytest.approx(3 * 19.2, abs=0.1)
 
 
+@requires_playwright
+@pytest.mark.skipif(not has_font("Helvetica"), reason="Helvetica font not installed")
+def test_trailing_av_pair_keeps_kerning_in_chromium() -> None:
+    """Removing the trailing advance must not reshape an AV pair."""
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+
+    paragraph = _paragraph_node(
+        ("AV", {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "20"})
+    )
+    _isolate_trailing_letter_spacing(paragraph, 0.0)
+    assert [run.text for run in paragraph] == ["AV"]
+
+    svg = ET.Element(
+        "svg", xmlns="http://www.w3.org/2000/svg", width="400", height="400"
+    )
+    reference = ET.SubElement(svg, "text", id="reference", x="10", y="100")
+    ET.SubElement(
+        reference,
+        "tspan",
+        {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "20"},
+    ).text = "AV"
+    converted = ET.SubElement(svg, "text", id="converted", x="10", y="200")
+    converted.append(paragraph)
+    split = ET.SubElement(svg, "text", id="split", x="10", y="300")
+    ET.SubElement(
+        split,
+        "tspan",
+        {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "20"},
+    ).text = "A"
+    ET.SubElement(
+        split,
+        "tspan",
+        {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "0"},
+    ).text = "V"
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content(ET.tostring(svg, encoding="unicode"))
+            positions = page.locator("text").evaluate_all(
+                "nodes => nodes.map(node => node.getStartPositionOfChar(1).x)"
+            )
+        finally:
+            browser.close()
+    assert positions[1] == pytest.approx(positions[0], abs=0.1)
+    assert abs(positions[2] - positions[0]) > 1.0
+
+
 def _paragraph_node(*spans: tuple[str, dict[str, str]]) -> ET.Element:
     """Build a paragraph tspan holding the given (text, attributes) spans."""
     paragraph_node = ET.Element("tspan")
@@ -1654,6 +1706,8 @@ def _anchored_edge(image: Image.Image, row: str) -> float:
     return (left + right) / 2
 
 
+# The fixture uses Photoshop's Helvetica face, available on macOS. Linux and
+# Windows CI skip this pixel comparison; the browser width test above still runs.
 @pytest.mark.skipif(not has_font("Helvetica"), reason="Helvetica font not installed")
 @pytest.mark.parametrize(
     "rasterizer_factory",
