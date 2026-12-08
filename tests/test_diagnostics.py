@@ -1,0 +1,162 @@
+"""Tests for structured conversion diagnostics."""
+
+import logging
+
+import pytest
+from psd_tools import PSDImage
+from psd_tools.api import layers
+
+from psd2svg import Diagnostic, Severity, SVGDocument
+from psd2svg.core.converter import Converter
+from psd2svg.diagnostics import DiagnosticCollector
+from tests.conftest import get_fixture
+
+NESTED = "clipping/nested-group-with-clip.psd"
+
+
+class ReportingConverter(Converter):
+    """Reports once per pixel layer, to exercise the layer context."""
+
+    def add_pixel(self, layer, depth=0, **attrib):  # type: ignore[no-untyped-def]
+        self.report("test-case", "approximated", size=3)
+        return super().add_pixel(layer, depth=depth, **attrib)
+
+
+def _resolve(psd: PSDImage, path: tuple[int, ...]) -> layers.Layer:
+    node: object = psd
+    for index in path:
+        node = list(node)[index]  # type: ignore[call-overload]
+    return node  # type: ignore[return-value]
+
+
+def test_report_records_layer_name_and_path() -> None:
+    psd = PSDImage.open(get_fixture(NESTED))
+    converter = ReportingConverter(psd)
+    converter.build()
+
+    items = converter.diagnostics.items
+    assert items
+    for item in items:
+        assert item.layer_path is not None
+        assert _resolve(psd, item.layer_path).name == item.layer
+        assert item.detail == {"size": 3}
+        assert item.severity is Severity.NOTE
+
+
+def test_paths_are_unique_per_layer() -> None:
+    psd = PSDImage.open(get_fixture(NESTED))
+    converter = ReportingConverter(psd)
+    converter.build()
+
+    paths = [item.layer_path for item in converter.diagnostics.items]
+    assert len(paths) == len(set(paths))
+
+
+def test_report_outside_layer_has_no_layer() -> None:
+    converter = Converter(PSDImage.open(get_fixture(NESTED)))
+    converter.report("test-case", "message")
+
+    (item,) = converter.diagnostics.items
+    assert item.layer is None
+    assert item.layer_path is None
+
+
+def test_duplicate_reports_are_collapsed() -> None:
+    converter = Converter(PSDImage.open(get_fixture(NESTED)))
+    for _ in range(3):
+        converter.report("test-case", "message", font="A")
+    converter.report("test-case", "message", font="B")
+
+    assert [d.detail["font"] for d in converter.diagnostics.items] == ["A", "B"]
+
+
+@pytest.mark.parametrize(
+    ("severity", "level"),
+    [(Severity.NOTE, logging.DEBUG), (Severity.WARNING, logging.WARNING)],
+)
+def test_report_logs_once_at_mapped_level(
+    caplog: pytest.LogCaptureFixture, severity: Severity, level: int
+) -> None:
+    collector = DiagnosticCollector()
+    diagnostic = Diagnostic("test-case", severity, "message")
+    with caplog.at_level(logging.DEBUG, logger="psd2svg"):
+        collector.add(diagnostic)
+        collector.add(diagnostic)
+
+    records = [r for r in caplog.records if r.name == "psd2svg.diagnostics"]
+    assert [r.levelno for r in records] == [level]
+    assert "test-case" in records[0].getMessage()
+
+
+def test_document_exposes_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Converter.add_pixel
+
+    def add_pixel(self, layer, depth=0, **attrib):  # type: ignore[no-untyped-def]
+        self.report("test-case", "message")
+        return original(self, layer, depth=depth, **attrib)
+
+    monkeypatch.setattr(Converter, "add_pixel", add_pixel)
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture(NESTED)))
+
+    assert document.diagnostics
+    assert all(isinstance(d, Diagnostic) for d in document.diagnostics)
+
+
+def test_document_diagnostics_default_empty() -> None:
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture(NESTED)))
+    assert document.diagnostics == []
+
+
+def test_diagnostic_is_hashable_and_detail_read_only() -> None:
+    diagnostic = Diagnostic("test-case", Severity.NOTE, "m", detail={"a": 1})
+    hash(diagnostic)
+    with pytest.raises(TypeError):
+        diagnostic.detail["a"] = 2  # type: ignore[index]
+
+
+def test_nan_detail_deduplicates() -> None:
+    collector = DiagnosticCollector()
+    for _ in range(2):
+        collector.add(Diagnostic("c", Severity.NOTE, "m", detail={"x": float("nan")}))
+    assert len(collector.items) == 1
+
+
+@pytest.mark.parametrize(
+    "method", ["create_shape", "apply_vector_fill", "apply_vector_stroke"]
+)
+def test_clip_path_base_reports_against_its_layer(
+    monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    original = getattr(Converter, method)
+
+    def wrapper(self, layer, *args, **kwargs):  # type: ignore[no-untyped-def]
+        self.report(f"test-{method}", "m")
+        return original(self, layer, *args, **kwargs)
+
+    monkeypatch.setattr(Converter, method, wrapper)
+    psd = PSDImage.open(get_fixture("clipping/clipping-4-shape-mask-clippath.psd"))
+    shape = next(
+        layer
+        for layer in psd.descendants()
+        if isinstance(layer, layers.ShapeLayer) and layer.has_vector_mask()
+    )
+    converter = Converter(psd)
+    with converter.add_clip_path(shape):
+        pass
+
+    (item,) = converter.diagnostics.items
+    assert item.layer == shape.name
+    assert item.layer_path is not None
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [(1, 1.0, True), (0.0, -0.0, True), (1, "1", False), (1, 2, False)],
+)
+def test_numerically_equal_details_deduplicate(
+    a: object, b: object, same: bool
+) -> None:
+    collector = DiagnosticCollector()
+    for value in (a, b):
+        collector.add(Diagnostic("c", Severity.NOTE, "m", detail={"x": value}))  # type: ignore[dict-item]
+    assert len(collector.items) == (1 if same else 2)

@@ -28,12 +28,15 @@ import logging
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
-from typing import NamedTuple
+from functools import lru_cache
+from typing import Any, NamedTuple
 
+from fontTools.ttLib import TTFont
 from psd_tools.api import layers
 
 from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
+from psd2svg.core.font_utils import FontInfo
 from psd2svg.core.typesetting import (
     FontBaseline,
     FontCaps,
@@ -596,17 +599,106 @@ def _shapes_with_next(char: str, following: str) -> bool:
     )
 
 
+@lru_cache(maxsize=512)
+def _has_font_kerning_pair(font_family: str, left: str, right: str) -> bool:
+    """Whether the resolved font adjusts an ASCII pair across a run boundary.
+
+    A different letter-spacing value makes Chromium shape adjacent tspans as
+    separate runs. Its pair kerning is then lost, so retaining the original run
+    is preferable to correcting only its invisible trailing advance.
+    """
+    if not (len(left) == len(right) == 1 and left.isascii() and right.isascii()):
+        return False
+    if not (left.isalpha() and right.isalpha()):
+        return False
+    if not font_family:
+        return False
+    try:
+        info = FontInfo.resolve(font_family)
+        if info is None or not info.is_resolved():
+            return False
+        with TTFont(info.file, fontNumber=info.face_index, lazy=True) as font:
+            cmap = font.getBestCmap() or {}
+            first = cmap.get(ord(left))
+            second = cmap.get(ord(right))
+            if first is None or second is None:
+                return False
+            if "kern" in font and any(
+                table.kernTable.get((first, second), 0)
+                for table in font["kern"].kernTables
+                if hasattr(table, "kernTable")
+            ):
+                return True
+            if "GPOS" not in font:
+                return False
+            gpos = font["GPOS"].table
+            if gpos.FeatureList is None or gpos.LookupList is None:
+                return False
+            indices = {
+                index
+                for feature in gpos.FeatureList.FeatureRecord
+                if feature.FeatureTag == "kern"
+                for index in feature.Feature.LookupListIndex
+            }
+            for index in indices:
+                lookup = gpos.LookupList.Lookup[index]
+                if lookup.LookupType not in (2, 9):
+                    continue
+                for subtable in lookup.SubTable:
+                    if lookup.LookupType == 9:
+                        if subtable.ExtensionLookupType != 2:
+                            continue
+                        pair = subtable.ExtSubTable
+                    else:
+                        pair = subtable
+                    if _gpos_pair_adjusts(pair, first, second):
+                        return True
+    except (OSError, KeyError, IndexError, AttributeError, ValueError):
+        # Font lookup is advisory; conversion still works without a local face.
+        return False
+    return False
+
+
+def _gpos_pair_adjusts(subtable: Any, first: str, second: str) -> bool:
+    """Check a GPOS PairPos subtable for a nonzero adjustment to a pair."""
+    coverage = getattr(subtable, "Coverage", None)
+    if coverage is None or first not in coverage.glyphs:
+        return False
+    if subtable.Format == 1:
+        pair_set = subtable.PairSet[coverage.glyphs.index(first)]
+        records = [
+            record
+            for record in pair_set.PairValueRecord
+            if record.SecondGlyph == second
+        ]
+    elif subtable.Format == 2:
+        first_class = subtable.ClassDef1.classDefs.get(first, 0)
+        second_class = subtable.ClassDef2.classDefs.get(second, 0)
+        records = [subtable.Class1Record[first_class].Class2Record[second_class]]
+    else:
+        return False
+    return any(
+        any(
+            getattr(value, field, 0)
+            for field in ("XAdvance", "XPlacement", "YAdvance", "YPlacement")
+        )
+        for record in records
+        for value in (record.Value1, record.Value2)
+        if value is not None
+    )
+
+
 def _isolate_trailing_letter_spacing(
     paragraph_node: ET.Element, trailing_spacing: float
 ) -> None:
     """Take the tracking out of the letter spacing after the final character.
 
     Letter spacing is added after every character, the last one included, and
-    ``text-anchor="middle"`` and ``"end"`` count that trailing advance when they
-    place the line. Photoshop tracking only separates glyphs, so the line ends
-    up shifted. Emitting the final character in its own run without the tracking
-    removes the trailing advance instead of compensating for it, which also
-    settles the disagreement between renderers over whether it exists at all.
+    the line's advance width includes that extra spacing. ``text-anchor`` also
+    counts it when placing centered and right-aligned lines. Photoshop tracking
+    only separates glyphs, so the SVG line would be too wide. Emitting the final
+    character in its own run without tracking removes the trailing advance,
+    which also settles the disagreement between renderers over its placement.
 
     Args:
         paragraph_node: Paragraph tspan whose spans have already been added.
@@ -629,6 +721,10 @@ def _isolate_trailing_letter_spacing(
     else:
         preceding = text[-length - 1]
     if _shapes_with_next(preceding, text[-length:]):
+        return
+    if length < len(text) and _has_font_kerning_pair(
+        span_node.get("font-family", ""), preceding, text[-length:]
+    ):
         return
 
     if length == len(text):
@@ -918,12 +1014,11 @@ class TextConverter(ConverterProtocol):
                     if span.text.strip("\r"):
                         previous_font_size = emitted.font_size
                         final_span = emitted
-                # An anchored line is placed by its advance width, which counts
-                # the tracking that follows its last character.
-                if final_span is not None and paragraph.get_text_anchor() in (
-                    "middle",
-                    "end",
-                ):
+                # SVG counts tracking after the last character in the line's
+                # advance width, even though Photoshop applies tracking only
+                # between characters. Remove it for every alignment so the
+                # emitted line has the same width as the Photoshop line.
+                if final_span is not None:
                     _isolate_trailing_letter_spacing(
                         paragraph_node, final_span.trailing_letter_spacing
                     )

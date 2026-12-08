@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Structured conversion diagnostics** (#542)
+  - `SVGDocument.diagnostics` holds `Diagnostic` records; converters report through `Converter.report()`, which also logs.
+
 - **Native SVG lines for simple Photoshop line shapes** (#522)
   - Filled straight lines without arrowheads, transforms, or effects become `<line>`; others, including aligned gradients and thin masked lines, stay paths.
 
@@ -19,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Warped text follows paragraph alignment on its path** (#530)
   - Set `textPath` startOffset to the start, midpoint, or end for left, center, or right alignment.
+- **Tracked text can render wider than in Photoshop** (#529)
+  - Remove trailing tracking from left-aligned SVG lines as well as centered and right-aligned lines, while preserving terminal ASCII kerning pairs in the resolved font.
 - **Manual kerning on the first character positions the line** (#537)
   - Normalize the first drawable character's kerning to a font-relative line offset before the text transform.
 - **Center-aligned point text respects asymmetric local text bounds** (#536)

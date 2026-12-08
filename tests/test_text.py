@@ -45,6 +45,7 @@ from psd2svg.eval import compare_raster_images
 from psd2svg.rasterizer import PlaywrightRasterizer, ResvgRasterizer
 from tests.conftest import (
     get_fixture,
+    has_font,
     requires_arial,
     requires_noto_sans_cjk,
     requires_playwright,
@@ -948,25 +949,26 @@ def test_text_style_kerning() -> None:
     """Test kerning using dx attributes.
 
     Consecutive per-character tspans that differ only in their kerning are
-    merged into a single tspan whose ``dx`` attribute is a space-separated
-    per-character offset list (see merge_offset_siblings).
+    merged into per-run ``dx`` lists (see merge_offset_siblings). The final
+    character remains separate to avoid adding tracking past the line end.
     """
     svg = convert_psd_to_svg("texts/style-kerning-manual.psd")
 
-    # Kerning collapses into a per-character dx list on the paragraph tspan.
+    # Kerning collapses into per-character dx lists on the second paragraph.
     tspans_with_dx = svg.findall(".//tspan[@dx]")
-    assert len(tspans_with_dx) == 1, (
-        f"Expected kerning to merge into a single tspan, got {len(tspans_with_dx)}"
-    )
+    assert len(tspans_with_dx) == 2
+    assert [tspan.text for tspan in tspans_with_dx] == ["Lorem Ipsu", "m"]
 
-    # The dx list has at most one value per character of the merged text.
+    # Each dx list has at most one value per character of its own run.
     # It may be shorter because trailing zero offsets are trimmed (dx defaults
     # to 0 for characters past the end of the list).
-    tspan = tspans_with_dx[0]
-    dx_values = [float(value) for value in tspan.attrib["dx"].split()]
-    assert 0 < len(dx_values) <= len(tspan.text or ""), (
-        "dx list should carry no more values than there are merged characters"
-    )
+    dx_values = []
+    for tspan in tspans_with_dx:
+        values = [float(value) for value in tspan.attrib["dx"].split()]
+        assert 0 < len(values) <= len(tspan.text or "")
+        dx_values.extend(values)
+    assert len(tspans_with_dx[0].attrib["dx"].split()) == 10
+    assert tspans_with_dx[1].attrib["dx"] == "-1.6"
 
     # The second paragraph has 8 characters with non-zero (tighter) kerning;
     # all kerning values in the fixture are negative.
@@ -1312,28 +1314,23 @@ def test_text_style_tsume() -> None:
     """Test tsume (character tightening) effect on letter-spacing."""
     svg = convert_psd_to_svg("texts/style-tsume.psd")
 
-    # Find all tspan elements
-    tspans = svg.findall(".//tspan")
-    assert len(tspans) == 2, f"Expected 2 tspans, got {len(tspans)}"
-
-    # Get letter-spacing values (0.0 if not set)
-    spacing_values = []
-    for tspan in tspans:
-        spacing = float(tspan.attrib.get("letter-spacing", "0"))
-        spacing_values.append(spacing)
+    paragraphs = svg.findall(".//text/tspan")
+    assert len(paragraphs) == 2
 
     # First paragraph: tracking=50, tsume=0 -> spacing = 50/1000 * 32 = 1.6
     # Second paragraph: tracking=50, tsume=0.5 -> spacing =
     # 50/1000 * 32 - 0.5/10 * 32 = 1.6 - 1.6 = 0.0
-    assert abs(spacing_values[0] - 1.6) < 1e-6, (
-        f"Expected first paragraph letter-spacing to be 1.6, got {spacing_values[0]}"
-    )
-    assert abs(spacing_values[1] - 0.0) < 1e-6, (
-        f"Expected second paragraph letter-spacing to be 0.0, got {spacing_values[1]}"
-    )
+    first_runs = [run for run in paragraphs[0] if run.text]
+    assert [run.text for run in first_runs] == ["Lorem Ipsu", "m"]
+    assert [float(run.attrib["letter-spacing"]) for run in first_runs] == [1.6, 0.0]
+
+    second = paragraphs[1]
+    assert second.text == "Lorem Ipsu"
+    assert float(second[0].attrib["letter-spacing"]) == -1.6
+    assert second[0].text == "m"
 
     # Verify that tsume reduces spacing
-    assert spacing_values[0] > spacing_values[1], (
+    assert float(first_runs[0].attrib["letter-spacing"]) > 0.0, (
         "Expected reduced spacing from tsume=0.5"
     )
 
@@ -1348,8 +1345,8 @@ def test_text_style_tracking_and_tsume() -> None:
 
     # Find all tspan elements with letter-spacing
     tspans_with_spacing = svg.findall(".//tspan[@letter-spacing]")
-    assert len(tspans_with_spacing) == 2, (
-        f"Expected 2 tspans with letter-spacing, got {len(tspans_with_spacing)}"
+    assert len(tspans_with_spacing) == 3, (
+        f"Expected 3 tspans with letter-spacing, got {len(tspans_with_spacing)}"
     )
 
     # Collect letter-spacing values
@@ -1370,6 +1367,7 @@ def test_text_style_tracking_and_tsume() -> None:
     assert abs(spacing_values[1] - (-2.0)) < 1e-6, (
         f"Expected second span letter-spacing to be -2.0, got {spacing_values[1]}"
     )
+    assert spacing_values[2] == 0.0  # No tracking after the final character.
 
     # Verify that the span with higher tsume has more negative spacing
     assert spacing_values[0] < spacing_values[1], (
@@ -1408,16 +1406,17 @@ def _tracking_alignment_text_nodes() -> dict[str, ET.Element]:
     return {name: by_baseline[y] for name, y in _TRACKING_ALIGNMENT_ROWS.items()}
 
 
-def test_tracking_isolates_the_final_character_of_anchored_text() -> None:
-    """Centered and right-aligned runs end in a tspan without letter spacing.
+def test_tracking_isolates_the_final_character_of_each_line() -> None:
+    """Tracked lines end in a tspan without letter spacing.
 
     Letter spacing also applies after the last character, and text-anchor counts
     that trailing advance. Photoshop tracking does not reserve it, so the final
-    character is emitted separately with the spacing switched off.
+    character is emitted separately with the spacing switched off for all
+    alignments. This also keeps the width of left-aligned text correct.
     """
     rows = _tracking_alignment_text_nodes()
 
-    for name in ("center-t400", "right-t400", "right-tneg200"):
+    for name in ("left-t400", "center-t400", "right-t400", "right-tneg200"):
         node = rows[name]
         spans = list(node)
         assert [span.text for span in spans] == ["ABC", "D"], (
@@ -1428,6 +1427,13 @@ def test_tracking_isolates_the_final_character_of_anchored_text() -> None:
         assert float(spans[1].attrib["letter-spacing"]) == 0.0
         assert node.text is None
 
+    # Four characters have three gaps. The fourth tracking increment would
+    # make the SVG line wider than the corresponding Photoshop line.
+    left = rows["left-t400"]
+    assert sum(
+        len(span.text or "") * float(span.get("letter-spacing", "0")) for span in left
+    ) == pytest.approx(3 * 19.2)
+
     # A mixed-style line uses the letter spacing of the final rendered run.
     mixed = rows["center-mixed"]
     assert mixed.text == "AB"
@@ -1436,12 +1442,83 @@ def test_tracking_isolates_the_final_character_of_anchored_text() -> None:
         ("D", "0"),
     ]
 
-    # Left-aligned text is anchored at its start, and untracked text has no
-    # trailing spacing to remove; both stay a single run.
-    for name in ("left-t0", "left-t400", "center-t0", "right-t0"):
+    # Untracked text has no trailing spacing to remove.
+    for name in ("left-t0", "center-t0", "right-t0"):
         node = rows[name]
         assert node.text == "ABCD", f"Expected {name} to stay one run"
         assert len(node) == 0
+
+
+@requires_playwright
+def test_tracked_svg_line_width_matches_photoshop_gap_count() -> None:
+    """Chromium measures three tracking gaps in the four-character PSD line."""
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+
+    psdimage = PSDImage.open(get_fixture("texts/style-tracking-alignment.psd"))
+    svg = SVGDocument.from_psd(psdimage).tostring()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content(svg)
+            widths = page.locator("text").evaluate_all(
+                "nodes => nodes.map(node => node.getComputedTextLength())"
+            )
+        finally:
+            browser.close()
+
+    # The fixture's first two rows have identical glyphs and font metrics.
+    # Tracking 400 at 48px adds 19.2px between each adjacent pair.
+    assert widths[1] - widths[0] == pytest.approx(3 * 19.2, abs=0.1)
+
+
+@requires_playwright
+@pytest.mark.skipif(not has_font("Helvetica"), reason="Helvetica font not installed")
+def test_trailing_av_pair_keeps_kerning_in_chromium() -> None:
+    """Removing the trailing advance must not reshape an AV pair."""
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+
+    paragraph = _paragraph_node(
+        ("AV", {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "20"})
+    )
+    _isolate_trailing_letter_spacing(paragraph, 0.0)
+    assert [run.text for run in paragraph] == ["AV"]
+
+    svg = ET.Element(
+        "svg", xmlns="http://www.w3.org/2000/svg", width="400", height="400"
+    )
+    reference = ET.SubElement(svg, "text", id="reference", x="10", y="100")
+    ET.SubElement(
+        reference,
+        "tspan",
+        {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "20"},
+    ).text = "AV"
+    converted = ET.SubElement(svg, "text", id="converted", x="10", y="200")
+    converted.append(paragraph)
+    split = ET.SubElement(svg, "text", id="split", x="10", y="300")
+    ET.SubElement(
+        split,
+        "tspan",
+        {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "20"},
+    ).text = "A"
+    ET.SubElement(
+        split,
+        "tspan",
+        {"font-family": "Helvetica", "font-size": "100", "letter-spacing": "0"},
+    ).text = "V"
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_content(ET.tostring(svg, encoding="unicode"))
+            positions = page.locator("text").evaluate_all(
+                "nodes => nodes.map(node => node.getStartPositionOfChar(1).x)"
+            )
+        finally:
+            browser.close()
+    assert positions[1] == pytest.approx(positions[0], abs=0.1)
+    assert abs(positions[2] - positions[0]) > 1.0
 
 
 def _paragraph_node(*spans: tuple[str, dict[str, str]]) -> ET.Element:
@@ -1628,6 +1705,64 @@ def _anchored_edge(image: Image.Image, row: str) -> float:
     if row.startswith("right"):
         return right
     return (left + right) / 2
+
+
+# The fixture uses Photoshop's Helvetica face, available on macOS. Linux and
+# Windows CI skip this pixel comparison; the browser width test above still runs.
+@pytest.mark.skipif(not has_font("Helvetica"), reason="Helvetica font not installed")
+@pytest.mark.parametrize(
+    "rasterizer_factory",
+    [
+        pytest.param(ResvgRasterizer, id="resvg"),
+        pytest.param(PlaywrightRasterizer, id="chromium", marks=requires_playwright),
+    ],
+)
+def test_tracking_glyph_positions_and_visible_width_match_photoshop(
+    rasterizer_factory: type,
+) -> None:
+    """The fixture's same-font SVG glyphs follow Photoshop within raster error."""
+    psdimage = PSDImage.open(get_fixture("texts/style-tracking-alignment.psd"))
+    composite = psdimage.topil()
+    assert composite is not None
+    photoshop = np.asarray(composite.convert("RGB"))
+    rasterizer = rasterizer_factory()
+    try:
+        rendered = np.asarray(
+            rasterizer.from_string(SVGDocument.from_psd(psdimage).tostring()).convert(
+                "RGB"
+            )
+        )
+    finally:
+        close = getattr(rasterizer, "close", None)
+        if close is not None:
+            close()
+
+    def glyph_extents(pixels: np.ndarray, baseline: int) -> list[tuple[int, int]]:
+        band = np.max(pixels[baseline - 46 : baseline + 6], axis=2) < 128
+        columns = np.flatnonzero(band.any(axis=0))
+        assert columns.size > 0
+        breaks = np.flatnonzero(np.diff(columns) > 1)
+        starts = np.r_[columns[0], columns[breaks + 1]]
+        ends = np.r_[columns[breaks] + 1, columns[-1] + 1]
+        return list(zip(starts.tolist(), ends.tolist()))
+
+    for row in (
+        "left-t0",
+        "left-t400",
+        "center-t0",
+        "center-t400",
+        "right-t0",
+        "right-t400",
+    ):
+        baseline = int(_TRACKING_ALIGNMENT_ROWS[row])
+        expected = glyph_extents(photoshop, baseline)
+        actual = glyph_extents(rendered, baseline)
+        assert len(expected) == len(actual) == 4, row
+        for expected_glyph, actual_glyph in zip(expected, actual):
+            assert actual_glyph == pytest.approx(expected_glyph, abs=2), row
+        expected_width = expected[-1][1] - expected[0][0]
+        actual_width = actual[-1][1] - actual[0][0]
+        assert actual_width == pytest.approx(expected_width, abs=2), row
 
 
 @pytest.mark.parametrize(

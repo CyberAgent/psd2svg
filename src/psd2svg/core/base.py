@@ -8,6 +8,7 @@ from psd_tools.api import adjustments, layers
 from psd_tools.constants import BlendMode
 from psd_tools.psd.descriptor import Descriptor
 
+from psd2svg.diagnostics import DetailValue, DiagnosticCollector, Severity
 from psd2svg.resource_limits import ResourceLimits
 
 
@@ -28,6 +29,7 @@ class ConverterProtocol(Protocol):
     current: ET.Element
     images: dict[str, Image.Image]
     resource_limits: ResourceLimits | None
+    diagnostics: DiagnosticCollector
     # Note: fonts dict removed - PostScript names stored directly in SVG
 
     # Flags to control the conversion.
@@ -194,6 +196,16 @@ class ConverterProtocol(Protocol):
     ) -> ET.Element | None: ...
 
     # Utilities
+    def report(
+        self,
+        code: str,
+        message: str,
+        *,
+        severity: Severity = Severity.NOTE,
+        **detail: DetailValue,
+    ) -> None: ...
+    @contextlib.contextmanager
+    def layer_context(self, layer: layers.Layer) -> Iterator[None]: ...
     def auto_id(self, prefix: str = "") -> str: ...
     def check_image_dimension(
         self, width: int, height: int, *, description: str
