@@ -425,10 +425,9 @@ To enable text wrapping:
   would take to prevent that are not known when the markup is written
   (`#427 <https://github.com/CyberAgent/psd2svg/issues/427>`_)
 * With manual leading, a font-size change across an explicit paragraph break
-  can shift ``foreignObject`` lines relative to Photoshop. CSS positions each
-  paragraph's line box using font metrics, so the native text size correction
-  cannot be reused as a CSS margin. Use native text when exact break placement
-  matters more than automatic wrapping.
+  can shift ``foreignObject`` lines relative to Photoshop
+  (`#543 <https://github.com/CyberAgent/psd2svg/issues/543>`_). Use native text
+  when exact break placement matters.
 * Text that does not fit its box renders outside it rather than being clipped,
   because the browser breaks lines where Photoshop does not and clipping would
   drop text Photoshop draws; the SVG canvas still bounds it, and an unbreakable
