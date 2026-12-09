@@ -816,34 +816,24 @@ class TextConverter(ConverterProtocol):
         self,
         text_setting: TypeSetting,
         text_node: ET.Element,
-        text_anchor: str | None,
-        warp_path: ET.Element | None = None,
+        start_offset: str,
     ) -> tuple[ET.Element, ET.Element]:
-        """Create a paragraph's textPath, sharing the layer's path definition."""
-        first_paragraph = warp_path is None
-        if warp_path is None:
-            defs = self.create_node("defs")
-            warp_path = self.create_node(
-                "path",
-                parent=defs,
-                d=text_setting.get_warp_path(),
-                id=self.auto_id("warp-path"),
-            )
+        """Create a textPath for a warped text layer."""
+        defs = self.create_node("defs")
+        warp_path = self.create_node(
+            "path",
+            parent=defs,
+            d=text_setting.get_warp_path(),
+            id=self.auto_id("warp-path"),
+        )
         # NOTE: Due to browser inconsistencies with textLength on textPath,
-        # stretch only the first paragraph for extreme warp values. Stretching
-        # every textPath would expand short later paragraphs across the arc.
+        # we only set textLength for extreme warp values to better match Photoshop.
         text_length = (
             "100%"
-            if first_paragraph
-            and text_setting.warp_style == "warpArc"
+            if text_setting.warp_style == "warpArc"
             and abs(text_setting.warp_value) > 50
             else None
         )
-        start_offset = {
-            None: "0%",
-            "middle": "50%",
-            "end": "100%",
-        }[text_anchor]
         text_path_node = self.create_node(
             "textPath",
             parent=text_node,
@@ -932,8 +922,20 @@ class TextConverter(ConverterProtocol):
         container_node = text_node
         warp_path = None
         if text_setting.has_warp():
+            # Keep the existing placement for unsupported multi-paragraph warp
+            # and Justify All until those modes have their own rendering rules.
+            start_offset = "50%"
+            if (
+                len(paragraphs) == 1
+                and paragraphs[0].justification != Justification.JUSTIFY_ALL
+            ):
+                start_offset = {
+                    None: "0%",
+                    "middle": "50%",
+                    "end": "100%",
+                }[paragraphs[0].get_text_anchor()]
             container_node, warp_path = self._create_text_path_node(
-                text_setting, text_node, paragraphs[0].get_text_anchor()
+                text_setting, text_node, start_offset
             )
 
         # Paragraph baselines advance along the block axis. Keep the absolute offset
@@ -941,105 +943,91 @@ class TextConverter(ConverterProtocol):
         paragraph_offset_x = 0.0
         paragraph_offset_y = 0.0
 
-        for i, paragraph in enumerate(paragraphs):
-            # The break before this paragraph advances by its own leading plus
-            # the spacing the two paragraphs ask for. The first paragraph sits
-            # at the origin and has no break before it.
-            if i > 0:
-                block_advance = paragraph.compute_leading() + _paragraph_spacing(
-                    paragraphs[i - 1], paragraph
+        with self.set_current(container_node):
+            for i, paragraph in enumerate(paragraphs):
+                # The break before this paragraph advances by its own leading plus
+                # the spacing the two paragraphs ask for. The first paragraph sits
+                # at the origin and has no break before it.
+                if i > 0:
+                    block_advance = paragraph.compute_leading() + _paragraph_spacing(
+                        paragraphs[i - 1], paragraph
+                    )
+                    advance = _paragraph_advance(
+                        text_setting.writing_direction, block_advance
+                    )
+                else:
+                    advance = (None, None)
+                line_offset = self._line_start_kerning_offset(
+                    text_setting, paragraph, text_element_scale
                 )
-                advance = _paragraph_advance(
-                    text_setting.writing_direction, block_advance
-                )
-            else:
-                advance = (None, None)
-            paragraph_offset_x += advance[0] or 0.0
-            paragraph_offset_y += advance[1] or 0.0
-            paragraph_advance: tuple[float | None, float | None]
-            if warp_path is not None and i > 0:
-                container_node, _ = self._create_text_path_node(
-                    text_setting,
-                    text_node,
-                    paragraph.get_text_anchor(),
-                    warp_path,
-                )
-                # Each textPath starts from its own origin, so its block
-                # offset must be absolute rather than relative.
-                paragraph_advance = (paragraph_offset_x, paragraph_offset_y)
-            else:
-                paragraph_advance = advance
-            line_offset = self._line_start_kerning_offset(
-                text_setting, paragraph, text_element_scale
-            )
-            with self.set_current(container_node):
                 paragraph_node = self._add_paragraph(
                     text_setting,
                     paragraph,
                     baseline_reference_em=baseline_reference_em,
                     first_paragraph=(i == 0),
-                    advance=paragraph_advance,
+                    advance=advance,
                     line_offset=line_offset,
                     uses_native_positioning=uses_native_positioning,
                     use_point_bounds_midpoint=use_point_bounds_midpoint,
                 )
-            origin_x, origin_y = self._compute_paragraph_position(
-                text_setting,
-                paragraph.get_text_anchor(),
-                baseline_reference_em,
-                use_point_bounds_midpoint,
-            )
-            if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
-                origin_x += line_offset
-            else:
-                origin_y += line_offset
-            if uses_native_positioning:
-                origin_x += transform.tx
-                origin_y += transform.ty
-            origin_x += paragraph_offset_x
-            origin_y += paragraph_offset_y
-            previous_font_size: float | None = None
-            final_span: EmittedSpan | None = None
-            alignment_reference_size = self._alignment_reference_size(
-                paragraph, text_setting
-            )
-            for span in paragraph:
-                emitted = self._add_text_span(
+                origin_x, origin_y = self._compute_paragraph_position(
                     text_setting,
-                    paragraph_node,
-                    span,
-                    paragraph_origin=(origin_x, origin_y),
-                    text_element_scale=text_element_scale,
-                    kerning_reference_size=previous_font_size,
-                    alignment_reference_size=alignment_reference_size,
+                    paragraph.get_text_anchor(),
+                    baseline_reference_em,
+                    use_point_bounds_midpoint,
                 )
-                # Manual kerning belongs to the boundary before the current
-                # character. Empty and carriage-return-only runs do not create
-                # such a boundary and must not replace the preceding size.
-                if span.text.strip("\r"):
-                    previous_font_size = emitted.font_size
-                    final_span = emitted
-            # SVG counts tracking after the last character in the line's
-            # advance width, even though Photoshop applies tracking only
-            # between characters. Remove it for every alignment so the
-            # emitted line has the same width as the Photoshop line.
-            if final_span is not None:
-                _isolate_trailing_letter_spacing(
-                    paragraph_node, final_span.trailing_letter_spacing
+                if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
+                    origin_x += line_offset
+                else:
+                    origin_y += line_offset
+                if uses_native_positioning:
+                    origin_x += transform.tx
+                    origin_y += transform.ty
+                paragraph_offset_x += advance[0] or 0.0
+                paragraph_offset_y += advance[1] or 0.0
+                origin_x += paragraph_offset_x
+                origin_y += paragraph_offset_y
+                previous_font_size: float | None = None
+                final_span: EmittedSpan | None = None
+                alignment_reference_size = self._alignment_reference_size(
+                    paragraph, text_setting
                 )
+                for span in paragraph:
+                    emitted = self._add_text_span(
+                        text_setting,
+                        paragraph_node,
+                        span,
+                        paragraph_origin=(origin_x, origin_y),
+                        text_element_scale=text_element_scale,
+                        kerning_reference_size=previous_font_size,
+                        alignment_reference_size=alignment_reference_size,
+                    )
+                    # Manual kerning belongs to the boundary before the current
+                    # character. Empty and carriage-return-only runs do not create
+                    # such a boundary and must not replace the preceding size.
+                    if span.text.strip("\r"):
+                        previous_font_size = emitted.font_size
+                        final_span = emitted
+                # SVG counts tracking after the last character in the line's
+                # advance width, even though Photoshop applies tracking only
+                # between characters. Remove it for every alignment so the
+                # emitted line has the same width as the Photoshop line.
+                if final_span is not None:
+                    _isolate_trailing_letter_spacing(
+                        paragraph_node, final_span.trailing_letter_spacing
+                    )
 
         if text_setting.has_warp():
             # When there is <textPath>, we can only optimize at the paragraph level.
-            for text_path_node in text_node.findall("textPath"):
-                for child in text_path_node:
-                    svg_utils.merge_common_child_attributes(
-                        child,
-                        excludes=_UNHOISTABLE_TEXT_ATTRIBUTES,
-                    )
-                    svg_utils.merge_consecutive_siblings(child)
-                    svg_utils.merge_offset_siblings(child)
-                    svg_utils.merge_singleton_children(child)
-                    svg_utils.merge_attribute_less_children(child)
+            for child in container_node:
+                svg_utils.merge_common_child_attributes(
+                    child,
+                    excludes=_UNHOISTABLE_TEXT_ATTRIBUTES,
+                )
+                svg_utils.merge_consecutive_siblings(child)
+                svg_utils.merge_offset_siblings(child)
+                svg_utils.merge_singleton_children(child)
+                svg_utils.merge_attribute_less_children(child)
         else:
             svg_utils.merge_common_child_attributes(
                 text_node,

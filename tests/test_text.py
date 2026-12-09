@@ -4295,92 +4295,19 @@ def test_text_warp_start_offset_follows_justification(
     assert (" L" in path.attrib["d"]) == (warp_value == 0)
 
 
-@pytest.mark.parametrize("warp_value", [0.0, 50.0])
-def test_synthetic_warped_paragraphs_keep_independent_svg_offsets(
-    monkeypatch: pytest.MonkeyPatch, warp_value: float
-) -> None:
-    """Guard SVG placement; synthetic paragraphs do not prove Photoshop parity."""
-    monkeypatch.setattr(TypeSetting, "warp_value", property(lambda self: warp_value))
-    original_iter = TypeSetting.__iter__
-
-    def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
-        original = next(original_iter(setting))
-        for justification in (
-            Justification.LEFT,
-            Justification.CENTER,
-            Justification.RIGHT,
-        ):
-            paragraph = deepcopy(original)
-            paragraph.style.properties["Justification"] = justification
-            yield paragraph
-
-    monkeypatch.setattr(TypeSetting, "__iter__", mixed_paragraphs)
-    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
-    paths = svg.findall(".//defs/path[@id]")
-    text_paths = svg.findall(".//text/textPath")
-    assert len(paths) == 1
-    assert len(text_paths) == 3
-    assert [node.attrib["startOffset"] for node in text_paths] == [
-        "0%",
-        "50%",
-        "100%",
-    ]
-    assert {node.attrib["href"] for node in text_paths} == {f"#{paths[0].attrib['id']}"}
-    paragraphs = [
-        paragraph
-        for node in text_paths
-        if (paragraph := node.find("tspan")) is not None
-    ]
-    assert len(paragraphs) == 3
-    assert [paragraph.attrib.get("text-anchor") for paragraph in paragraphs] == [
-        None,
-        "middle",
-        "end",
-    ]
-    # Separate textPaths need absolute block offsets rather than relative
-    # advances, which would otherwise stack against different origins.
-    _, setting = _first_text_setting("texts/text-warp-arc-h+50.psd")
-    leading = next(original_iter(setting)).compute_leading()
-    assert [float(paragraph.attrib["dy"]) for paragraph in paragraphs[1:]] == (
-        pytest.approx([leading, 2 * leading])
-    )
-
-
-@requires_playwright
-def test_extreme_warp_keeps_short_later_paragraph_at_natural_width(
+def test_warp_justify_all_keeps_existing_start_offset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Guard against oversized glyphs in synthetic multi-paragraph output."""
-    original_iter = TypeSetting.__iter__
-
-    def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
-        first = next(original_iter(setting))
-        first.style.properties["Justification"] = Justification.LEFT
-        yield first
-        second = deepcopy(first)
-        second.spans[0].text = "Hi"
-        second.spans[0].end = 2
-        second.style.properties["Justification"] = Justification.CENTER
-        yield second
-
-    monkeypatch.setattr(TypeSetting, "__iter__", mixed_paragraphs)
-    svg = convert_psd_to_svg("texts/text-warp-arc-h+100.psd")
-    text_node = svg.find(".//text")
-    assert text_node is not None
-    text_paths = text_node.findall("textPath")
-    assert len(text_paths) == 2
-    assert [node.attrib["startOffset"] for node in text_paths] == ["0%", "50%"]
-    assert "textLength" not in text_paths[1].attrib
-
-    # Render the second line alone to measure its visible extent. The previous
-    # implementation stretched "Hi" to roughly the full 240 px path width.
-    # This does not establish Photoshop parity for multi-paragraph warp (#547).
-    text_node.remove(text_paths[0])
-    with PlaywrightRasterizer() as rasterizer:
-        rendered = rasterizer.from_string(ET.tostring(svg, encoding="unicode"))
-    ink_bounds = rendered.getchannel("A").getbbox()
-    assert ink_bounds is not None
-    assert ink_bounds[2] - ink_bounds[0] < 80
+    """Justify All keeps its existing placement pending dedicated support (#546)."""
+    monkeypatch.setattr(
+        ParagraphSheet,
+        "justification",
+        property(lambda self: Justification.JUSTIFY_ALL),
+    )
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    text_path = svg.find(".//textPath")
+    assert text_path is not None
+    assert text_path.attrib["startOffset"] == "50%"
 
 
 @pytest.mark.parametrize(

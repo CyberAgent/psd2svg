@@ -352,9 +352,8 @@ Arc-warped text uses SVG ``<textPath>`` with dynamically generated arc paths. Th
 * ``scale = sin(π/2 × |warp_value|/100)``
 * ``radius = (width + height) / 2 / scale``
 
-For extreme warp values (absolute value > 50), the first ``<textPath>`` gets a
-``textLength`` attribute as a browser rendering workaround. This does not
-establish accurate placement or stretching for multiple paragraphs.
+For extreme warp values (absolute value > 50), the ``<textPath>`` gets a
+``textLength`` attribute as a browser rendering workaround.
 
 **Renderer Compatibility:**
 
@@ -367,10 +366,9 @@ establish accurate placement or stretching for multiple paragraphs.
 
 * Height adjustment uses half box height; should ideally use baseline height
 * Only horizontal orientation supported
-* Explicit paragraph breaks in arc-warped text are rendered on separate
-  ``<textPath>`` elements as a best-effort approximation; Photoshop-equivalent
-  placement and stretching of multiple paragraphs are not supported (see
-  `issue #547 <https://github.com/CyberAgent/psd2svg/issues/547>`_)
+* Explicit paragraph breaks in arc-warped text share one ``<textPath>``;
+  Photoshop-equivalent placement and stretching of multiple paragraphs are
+  not supported (see `issue #547 <https://github.com/CyberAgent/psd2svg/issues/547>`_)
 * Text wrapping with warp not yet implemented
 * Unsupported warp styles fall back to straight line rendering
 
