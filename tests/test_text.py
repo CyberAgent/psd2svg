@@ -4334,6 +4334,43 @@ def test_text_warp_aligns_each_paragraph_independently(
     )
 
 
+@requires_playwright
+def test_extreme_warp_keeps_short_later_paragraph_at_natural_width(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A short second line must not stretch across an extreme arc in Chromium."""
+    original_iter = TypeSetting.__iter__
+
+    def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
+        first = next(original_iter(setting))
+        first.style.properties["Justification"] = Justification.LEFT
+        yield first
+        second = deepcopy(first)
+        second.spans[0].text = "Hi"
+        second.spans[0].end = 2
+        second.style.properties["Justification"] = Justification.CENTER
+        yield second
+
+    monkeypatch.setattr(TypeSetting, "__iter__", mixed_paragraphs)
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+100.psd")
+    text_node = svg.find(".//text")
+    assert text_node is not None
+    text_paths = text_node.findall("textPath")
+    assert len(text_paths) == 2
+    assert [node.attrib["startOffset"] for node in text_paths] == ["0%", "50%"]
+    assert text_paths[0].attrib.get("textLength") == "100%"
+    assert "textLength" not in text_paths[1].attrib
+
+    # Render the second line alone to measure its visible extent. The previous
+    # implementation stretched "Hi" to roughly the full 240 px path width.
+    text_node.remove(text_paths[0])
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = rasterizer.from_string(ET.tostring(svg, encoding="unicode"))
+    ink_bounds = rendered.getchannel("A").getbbox()
+    assert ink_bounds is not None
+    assert ink_bounds[2] - ink_bounds[0] < 80
+
+
 @pytest.mark.parametrize(
     "psd_file, expected_warp_value",
     [
