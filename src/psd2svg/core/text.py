@@ -813,9 +813,12 @@ class TextConverter(ConverterProtocol):
             return self._create_native_svg_text(text_setting)
 
     def _create_text_path_node(
-        self, text_setting: TypeSetting, text_node: ET.Element
+        self,
+        text_setting: TypeSetting,
+        text_node: ET.Element,
+        start_offset: str,
     ) -> tuple[ET.Element, ET.Element]:
-        """Create SVG textPath element from a TypeLayer."""
+        """Create a textPath for a warped text layer."""
         defs = self.create_node("defs")
         warp_path = self.create_node(
             "path",
@@ -834,7 +837,7 @@ class TextConverter(ConverterProtocol):
         text_path_node = self.create_node(
             "textPath",
             parent=text_node,
-            startOffset="50%",
+            startOffset=start_offset,
             href=svg_utils.get_uri(warp_path),
             lengthAdjust="spacingAndGlyphs",
             method="stretch",
@@ -859,6 +862,8 @@ class TextConverter(ConverterProtocol):
         )
 
         paragraphs = list(text_setting)
+        if not paragraphs:
+            return self.create_node("text")
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -917,8 +922,20 @@ class TextConverter(ConverterProtocol):
         container_node = text_node
         warp_path = None
         if text_setting.has_warp():
+            # Keep the existing placement for unsupported multi-paragraph warp
+            # and Justify All until those modes have their own rendering rules.
+            start_offset = "50%"
+            if (
+                len(paragraphs) == 1
+                and paragraphs[0].justification != Justification.JUSTIFY_ALL
+            ):
+                start_offset = {
+                    None: "0%",
+                    "middle": "50%",
+                    "end": "100%",
+                }[paragraphs[0].get_text_anchor()]
             container_node, warp_path = self._create_text_path_node(
-                text_setting, text_node
+                text_setting, text_node, start_offset
             )
 
         # Paragraph baselines advance along the block axis. Keep the absolute offset

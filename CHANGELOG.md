@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Single-paragraph warped text follows paragraph alignment on its path** (#541)
+  - Set `textPath` startOffset to the start, midpoint, or end for left, center, or right alignment.
 - **Tracked text can render wider than in Photoshop** (#529)
   - Remove trailing tracking from left-aligned SVG lines as well as centered and right-aligned lines, while preserving terminal ASCII kerning pairs in the resolved font.
 - **Manual kerning on the first character positions the line** (#537)

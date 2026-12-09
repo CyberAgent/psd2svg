@@ -28,6 +28,7 @@ from psd2svg.core.text import (
 )
 from psd2svg.core.typesetting import (
     FontBaseline,
+    Justification,
     Paragraph,
     ParagraphSheet,
     Rectangle,
@@ -4245,6 +4246,68 @@ def test_text_style_uniform_scale_no_warning(
 
 
 # Arc Warping Tests
+
+
+def test_warped_text_with_no_paragraphs_emits_empty_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty warped layer must not index the missing first paragraph."""
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(()))
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    text_nodes = svg.findall(".//text")
+    assert len(text_nodes) == 1
+    assert len(text_nodes[0]) == 0
+    assert svg.find(".//textPath") is None
+
+
+@pytest.mark.parametrize("warp_value", [0.0, 50.0])
+@pytest.mark.parametrize(
+    "justification, expected_anchor, expected_offset",
+    [
+        (Justification.LEFT, None, "0%"),
+        (Justification.CENTER, "middle", "50%"),
+        (Justification.RIGHT, "end", "100%"),
+    ],
+)
+def test_text_warp_start_offset_follows_justification(
+    monkeypatch: pytest.MonkeyPatch,
+    warp_value: float,
+    justification: Justification,
+    expected_anchor: str | None,
+    expected_offset: str,
+) -> None:
+    """Position warped text at the matching end or midpoint of its path."""
+    monkeypatch.setattr(TypeSetting, "warp_value", property(lambda self: warp_value))
+    monkeypatch.setattr(
+        ParagraphSheet,
+        "justification",
+        property(lambda self: justification),
+    )
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    text_path = svg.find(".//textPath")
+    assert text_path is not None
+    paragraph = text_path.find("tspan")
+    assert paragraph is not None
+    assert text_path.attrib["startOffset"] == expected_offset
+    assert paragraph.attrib.get("text-anchor") == expected_anchor
+    path = svg.find(".//defs/path[@id]")
+    assert path is not None
+    assert (" L" in path.attrib["d"]) == (warp_value == 0)
+
+
+def test_warp_justify_all_keeps_existing_start_offset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Justify All keeps its existing placement pending dedicated support (#546)."""
+    monkeypatch.setattr(
+        ParagraphSheet,
+        "justification",
+        property(lambda self: Justification.JUSTIFY_ALL),
+    )
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    text_path = svg.find(".//textPath")
+    assert text_path is not None
+    assert text_path.attrib["startOffset"] == "50%"
 
 
 @pytest.mark.parametrize(
