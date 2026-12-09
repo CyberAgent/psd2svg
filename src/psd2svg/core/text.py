@@ -28,6 +28,7 @@ import logging
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from functools import lru_cache
 from typing import Any, NamedTuple
 
@@ -53,6 +54,9 @@ from psd2svg.core.typesetting import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Photoshop stores Shift+Enter as ETX within a paragraph, not as a paragraph run.
+SOFT_LINE_BREAK = "\x03"
 
 # Threshold for negligible margin values (in pixels).
 # Sub-pixel values below this threshold don't meaningfully affect rendering
@@ -439,6 +443,55 @@ def _has_manual_leading(paragraph: Paragraph) -> bool:
     )
 
 
+def _logical_paragraphs(paragraphs: list[Paragraph]) -> list[Paragraph]:
+    """Join Photoshop paragraph runs connected by a Shift+Enter break."""
+    joined: list[Paragraph] = []
+    for paragraph in paragraphs:
+        if (
+            joined
+            and joined[-1].spans
+            and joined[-1].spans[-1].text.endswith(SOFT_LINE_BREAK)
+        ):
+            previous = joined[-1]
+            joined[-1] = Paragraph(
+                style=previous.style, spans=[*previous.spans, *paragraph.spans]
+            )
+        else:
+            joined.append(paragraph)
+    return joined
+
+
+def _split_soft_lines(paragraph: Paragraph) -> list[Paragraph]:
+    """Split a Photoshop paragraph into its explicitly broken visual lines."""
+    if not any(SOFT_LINE_BREAK in span.text for span in paragraph.spans):
+        return [paragraph]
+
+    lines: list[list[Span]] = [[]]
+    empty_line_styles = [paragraph.spans[0].style]
+    for span in paragraph.spans:
+        offset = span.start
+        parts = span.text.split(SOFT_LINE_BREAK)
+        for index, part in enumerate(parts):
+            if part:
+                lines[-1].append(
+                    replace(span, start=offset, end=offset + len(part), text=part)
+                )
+            offset += len(part)
+            if index < len(parts) - 1:
+                empty_line_styles[-1] = span.style
+                lines.append([])
+                empty_line_styles.append(span.style)
+                offset += 1
+
+    return [
+        Paragraph(
+            style=paragraph.style,
+            spans=spans or [Span(0, 0, "", empty_line_styles[index])],
+        )
+        for index, spans in enumerate(lines)
+    ]
+
+
 def _renders_content(paragraph: Paragraph) -> bool:
     """Whether a paragraph puts a line box on the page.
 
@@ -468,9 +521,9 @@ def _half_leading_compensation(paragraph: Paragraph, leading: float) -> float:
 def _minimum_block_extent(paragraphs: list[Paragraph]) -> float | None:
     """Return the least block-axis extent the paragraphs can occupy.
 
-    Every paragraph that renders is counted at one line of its own leading.
-    Wrapping only ever adds lines, so the laid-out extent is never smaller than
-    this. Returns ``None`` when a rendering paragraph has no positive leading:
+    Every explicit line is counted at its own leading. Wrapping only ever adds
+    lines, so the laid-out extent is never smaller than this. Returns ``None``
+    when a rendering line has no positive leading:
     the <p> then falls back to the renderer's own line-height, which this
     cannot predict.
 
@@ -492,10 +545,10 @@ def _minimum_block_extent(paragraphs: list[Paragraph]) -> float | None:
             extent += min(spacing, 0.0)
             previous = paragraph
             continue
-        leading = paragraph.compute_leading()
-        if leading <= 0:
+        leadings = [line.compute_leading() for line in _split_soft_lines(paragraph)]
+        if any(leading <= 0 for leading in leadings):
             return None
-        extent += spacing + leading
+        extent += spacing + sum(leadings)
         previous = paragraph
 
     # The compensation rides on the first paragraph whether or not it renders,
@@ -871,7 +924,12 @@ class TextConverter(ConverterProtocol):
             transform.is_translation_only() and not text_setting.has_warp()
         )
 
-        paragraphs = list(text_setting)
+        native_lines = [
+            (line, line_index == 0)
+            for paragraph in _logical_paragraphs(list(text_setting))
+            for line_index, line in enumerate(_split_soft_lines(paragraph))
+        ]
+        paragraphs = [line for line, _ in native_lines]
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -942,16 +1000,18 @@ class TextConverter(ConverterProtocol):
         previous_uses_manual_leading = False
 
         with self.set_current(container_node):
-            for i, paragraph in enumerate(paragraphs):
+            for i, (paragraph, starts_paragraph) in enumerate(native_lines):
                 # With manual leading, Photoshop also advances by the change in
                 # visible authored size. Keep the last visible line's size across
                 # empty paragraphs; auto leading already accounts for this change.
                 visible_size = _visible_font_size(paragraph)
                 uses_manual_leading = _has_manual_leading(paragraph)
                 if i > 0:
-                    block_advance = paragraph.compute_leading() + _paragraph_spacing(
-                        paragraphs[i - 1], paragraph
-                    )
+                    block_advance = paragraph.compute_leading()
+                    if starts_paragraph:
+                        block_advance += _paragraph_spacing(
+                            paragraphs[i - 1], paragraph
+                        )
                     if (
                         previous_visible_size is not None
                         and visible_size is not None
@@ -1233,7 +1293,7 @@ class TextConverter(ConverterProtocol):
 
         # Check if any paragraph has auto hyphenation enabled
         # If so, add lang attribute for CSS hyphens to work
-        paragraphs = list(text_setting)
+        paragraphs = _logical_paragraphs(list(text_setting))
         has_hyphenation = any(p.style.auto_hyphenate for p in paragraphs)
 
         self._warn_on_certain_overflow(paragraphs, text_setting, bounds, layer_name)
@@ -1982,6 +2042,27 @@ class TextConverter(ConverterProtocol):
             parent=container,
             style=svg_utils.styles_to_string(p_styles),
         )
+
+        if any(SOFT_LINE_BREAK in span.text for span in paragraph):
+            for line in _split_soft_lines(paragraph):
+                line_elem = svg_utils.create_xhtml_node(
+                    "span",
+                    parent=p_elem,
+                    style=svg_utils.styles_to_string(
+                        {
+                            "display": "block",
+                            "min-height": svg_utils.num2str_with_unit(
+                                line.compute_leading()
+                            ),
+                        }
+                    ),
+                )
+                reference_size = self._alignment_reference_size(line, text_setting)
+                for span in line:
+                    self._add_foreign_object_span(
+                        line_elem, span, text_setting, line, reference_size
+                    )
+            return
 
         # Add spans. The reference size is the same for every span of the
         # paragraph, so it is computed once here rather than per span.
