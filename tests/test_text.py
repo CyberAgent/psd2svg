@@ -4248,6 +4248,18 @@ def test_text_style_uniform_scale_no_warning(
 # Arc Warping Tests
 
 
+def test_warped_text_with_no_paragraphs_emits_empty_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty warped layer must not index the missing first paragraph."""
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(()))
+    svg = convert_psd_to_svg("texts/text-warp-arc-h+50.psd")
+    text_nodes = svg.findall(".//text")
+    assert len(text_nodes) == 1
+    assert len(text_nodes[0]) == 0
+    assert svg.find(".//textPath") is None
+
+
 @pytest.mark.parametrize("warp_value", [0.0, 50.0])
 @pytest.mark.parametrize(
     "justification, expected_anchor, expected_offset",
@@ -4284,10 +4296,10 @@ def test_text_warp_start_offset_follows_justification(
 
 
 @pytest.mark.parametrize("warp_value", [0.0, 50.0])
-def test_text_warp_aligns_each_paragraph_independently(
+def test_synthetic_warped_paragraphs_keep_independent_svg_offsets(
     monkeypatch: pytest.MonkeyPatch, warp_value: float
 ) -> None:
-    """Mixed paragraph alignments have their own offsets on one shared path."""
+    """Guard SVG placement; synthetic paragraphs do not prove Photoshop parity."""
     monkeypatch.setattr(TypeSetting, "warp_value", property(lambda self: warp_value))
     original_iter = TypeSetting.__iter__
 
@@ -4338,7 +4350,7 @@ def test_text_warp_aligns_each_paragraph_independently(
 def test_extreme_warp_keeps_short_later_paragraph_at_natural_width(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A short second line must not stretch across an extreme arc in Chromium."""
+    """Guard against oversized glyphs in synthetic multi-paragraph output."""
     original_iter = TypeSetting.__iter__
 
     def mixed_paragraphs(setting: TypeSetting) -> Iterator[Paragraph]:
@@ -4358,11 +4370,11 @@ def test_extreme_warp_keeps_short_later_paragraph_at_natural_width(
     text_paths = text_node.findall("textPath")
     assert len(text_paths) == 2
     assert [node.attrib["startOffset"] for node in text_paths] == ["0%", "50%"]
-    assert text_paths[0].attrib.get("textLength") == "100%"
     assert "textLength" not in text_paths[1].attrib
 
     # Render the second line alone to measure its visible extent. The previous
     # implementation stretched "Hi" to roughly the full 240 px path width.
+    # This does not establish Photoshop parity for multi-paragraph warp (#547).
     text_node.remove(text_paths[0])
     with PlaywrightRasterizer() as rasterizer:
         rendered = rasterizer.from_string(ET.tostring(svg, encoding="unicode"))

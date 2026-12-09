@@ -872,6 +872,8 @@ class TextConverter(ConverterProtocol):
         )
 
         paragraphs = list(text_setting)
+        if not paragraphs:
+            return self.create_node("text")
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
