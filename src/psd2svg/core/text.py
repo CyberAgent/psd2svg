@@ -432,6 +432,7 @@ def _paragraph_spacing(previous: Paragraph, paragraph: Paragraph) -> float:
 
 def _visible_font_size(paragraph: Paragraph) -> float | None:
     """Return the largest authored size on a line, excluding break characters."""
+    # Spaces count: Photoshop uses even a trailing space's size to place the next line.
     sizes = [span.style.font_size for span in paragraph.spans if span.text.strip("\r")]
     return max(sizes) if sizes else None
 
@@ -478,7 +479,6 @@ def _split_soft_lines(paragraph: Paragraph) -> list[Paragraph]:
                 )
             offset += len(part)
             if index < len(parts) - 1:
-                empty_line_styles[-1] = span.style
                 lines.append([])
                 empty_line_styles.append(span.style)
                 offset += 1

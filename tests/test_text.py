@@ -2141,7 +2141,7 @@ def test_manual_leading_ink_positions_match_photoshop() -> None:
     reference = _line_ink_tops(psdimage.composite())
     actual = _line_ink_tops(rendered)
     assert len(reference) == len(actual) == 2
-    assert actual[1] - actual[0] == pytest.approx(reference[1] - reference[0], abs=4)
+    assert actual[1] - actual[0] == pytest.approx(reference[1] - reference[0], abs=3)
 
 
 @pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
@@ -2167,6 +2167,8 @@ def test_large_trailing_space_affects_line_position_in_photoshop() -> None:
     # 100px space would instead put the taller B below A.
     assert reference[0][1] - reference[0][0] > reference[1][1] - reference[1][0]
     assert actual[0][1] - actual[0][0] > actual[1][1] - actual[1][0]
+    # The SVG's relative ink-top offset differs by about 12px; this loose bound
+    # checks placement without asserting pixel-level agreement with Photoshop.
     assert actual[1][0] - actual[0][0] == pytest.approx(
         reference[1][0] - reference[0][0], abs=20
     )
@@ -2198,7 +2200,7 @@ def test_soft_break_ink_positions_match_photoshop() -> None:
     reference = _line_ink_tops(psdimage.composite())
     actual = _line_ink_tops(rendered)
     assert len(reference) == len(actual) == 2
-    assert actual[1] - actual[0] == pytest.approx(reference[1] - reference[0], abs=4)
+    assert actual[1] - actual[0] == pytest.approx(reference[1] - reference[0], abs=3)
 
 
 @pytest.mark.parametrize("vertical_scale", [1.0, 1.5])
@@ -2349,6 +2351,21 @@ def test_native_consecutive_soft_breaks_keep_blank_line(
     lines = svg.findall(".//text/tspan")
     assert len(lines) == 3
     assert [float(line.attrib["dy"]) for line in lines[1:]] == [30.0, 30.0]
+
+
+def test_native_trailing_soft_break_keeps_blank_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trailing Shift+Enter leaves an empty line after the visible text."""
+    paragraph = _manual_line(("A\x03", 16.0))
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter([paragraph]))
+
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 2
+    assert float(lines[1].attrib["dy"]) == pytest.approx(30.0)
+    assert "".join(lines[1].itertext()) == ""
+    assert "\x03" not in ET.tostring(svg, encoding="unicode")
 
 
 def test_foreignobject_soft_break_keeps_one_paragraph(
