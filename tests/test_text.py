@@ -2086,13 +2086,378 @@ def test_foreignobject_strut_ignores_the_paragraph_break() -> None:
 
 
 def test_text_auto_leading_follows_each_paragraph_font_size() -> None:
-    """Each paragraph advances by its own font size, not the layer's first."""
+    """Auto leading already accounts for each line's authored font size."""
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     tspans = svg.findall(".//text/tspan")
-    assert len(tspans) == 4, "Fixture should have 4 paragraphs"
-    # Paragraphs run 16, 18.667, 21.333 and 24px; each advance is size * 1.2
-    advances = [float(tspan.attrib["dy"]) for tspan in tspans[1:]]
-    assert advances == pytest.approx([22.4, 25.6, 28.8])
+    assert len(tspans) == 4
+    assert [float(tspan.attrib["dy"]) for tspan in tspans[1:]] == pytest.approx(
+        [22.4, 25.6, 28.8]
+    )
+
+
+def _line_ink_bounds(image: Image.Image) -> list[tuple[int, int]]:
+    """Return the top and bottom row of each separated dark text line."""
+    ink = np.asarray(image.convert("RGB")).min(axis=2) < 100
+    rows = np.flatnonzero(ink.any(axis=1))
+    groups = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
+    return [(int(group[0]), int(group[-1])) for group in groups if len(group)]
+
+
+def _line_ink_tops(image: Image.Image) -> list[int]:
+    """Return the top row of each separated dark text line."""
+    return [top for top, _ in _line_ink_bounds(image)]
+
+
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_auto_leading_ink_positions_match_photoshop() -> None:
+    """The PSD composite shows no extra size-difference advance for auto leading."""
+    psdimage = PSDImage.open(get_fixture("texts/font-sizes-1.psd"))
+    rendered = SVGDocument.from_psd(psdimage).rasterize(rasterizer=ResvgRasterizer())
+    reference = _line_ink_tops(psdimage.composite())
+    actual = _line_ink_tops(rendered)
+    assert len(reference) == len(actual) == 4
+    assert [value - actual[0] for value in actual] == pytest.approx(
+        [value - reference[0] for value in reference], abs=2
+    )
+
+
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_manual_leading_ink_positions_match_photoshop() -> None:
+    """A Photoshop-authored 16px→32px break retains its visible line spacing."""
+    psdimage, setting = _first_text_setting("texts/manual-leading-size-break.psd")
+    paragraphs = list(setting)
+    assert len(paragraphs) == 2
+    assert [span.style.font_size for para in paragraphs for span in para] == [
+        16.0,
+        32.0,
+    ]
+    assert all(not span.style.auto_leading for para in paragraphs for span in para)
+    assert [para.compute_leading() for para in paragraphs] == [30.0, 30.0]
+    assert all(
+        para.style.space_before == para.style.space_after == 0 for para in paragraphs
+    )
+
+    rendered = SVGDocument.from_psd(psdimage).rasterize(rasterizer=ResvgRasterizer())
+    reference = _line_ink_tops(psdimage.composite())
+    actual = _line_ink_tops(rendered)
+    assert len(reference) == len(actual) == 2
+    assert actual[1] - actual[0] == pytest.approx(reference[1] - reference[0], abs=3)
+
+
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_large_trailing_space_affects_line_position_in_photoshop() -> None:
+    """A large space has no ink, but Photoshop uses its size in line placement."""
+    psdimage, setting = _first_text_setting("texts/manual-leading-large-space.psd")
+    paragraphs = list(setting)
+    assert len(paragraphs) == 2
+    assert [
+        (span.text, span.style.font_size) for para in paragraphs for span in para
+    ] == [
+        ("A", 16.0),
+        (" \r", 100.0),
+        ("B\r", 32.0),
+    ]
+    assert all(not span.style.auto_leading for para in paragraphs for span in para)
+
+    rendered = SVGDocument.from_psd(psdimage).rasterize(rasterizer=ResvgRasterizer())
+    reference = _line_ink_bounds(psdimage.composite())
+    actual = _line_ink_bounds(rendered)
+    assert len(reference) == len(actual) == 2
+    # B is taller than A and appears above it in both images. Excluding the
+    # 100px space would instead put the taller B below A.
+    assert reference[0][1] - reference[0][0] > reference[1][1] - reference[1][0]
+    assert actual[0][1] - actual[0][0] > actual[1][1] - actual[1][0]
+    # The SVG's relative ink-top offset differs by about 12px; this loose bound
+    # checks placement without asserting pixel-level agreement with Photoshop.
+    assert actual[1][0] - actual[0][0] == pytest.approx(
+        reference[1][0] - reference[0][0], abs=20
+    )
+
+
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_soft_break_ink_positions_match_photoshop() -> None:
+    """A Photoshop Shift+Enter break advances the second visible line."""
+    psdimage, setting = _first_text_setting("texts/manual-leading-soft-break.psd")
+    paragraphs = list(setting)
+    assert len(paragraphs) == 2
+    assert [span.text for para in paragraphs for span in para] == ["A\x03", "B\r"]
+    assert [span.style.font_size for para in paragraphs for span in para] == [
+        16.0,
+        32.0,
+    ]
+    assert all(not span.style.auto_leading for para in paragraphs for span in para)
+    assert [para.compute_leading() for para in paragraphs] == [30.0, 30.0]
+    assert all(
+        para.style.space_before == para.style.space_after == 0 for para in paragraphs
+    )
+
+    document = SVGDocument.from_psd(psdimage)
+    assert "\x03" not in ET.tostring(document.svg, encoding="unicode")
+    lines = document.svg.findall(".//text/tspan")
+    assert len(lines) == 2
+    assert float(lines[1].attrib["dy"]) == pytest.approx(46.0)
+    rendered = document.rasterize(rasterizer=ResvgRasterizer())
+    reference = _line_ink_tops(psdimage.composite())
+    actual = _line_ink_tops(rendered)
+    assert len(reference) == len(actual) == 2
+    assert actual[1] - actual[0] == pytest.approx(reference[1] - reference[0], abs=3)
+
+
+@pytest.mark.parametrize("vertical_scale", [1.0, 1.5])
+def test_native_break_uses_manual_leading_and_unscaled_size_difference(
+    monkeypatch: pytest.MonkeyPatch, vertical_scale: float
+) -> None:
+    """Manual leading adds the authored size change, regardless of character scale."""
+    monkeypatch.setattr(StyleSheet, "auto_leading", property(lambda self: False))
+    monkeypatch.setattr(StyleSheet, "leading", property(lambda self: 30.0))
+    monkeypatch.setattr(
+        StyleSheet, "vertical_scale", property(lambda self: vertical_scale)
+    )
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 4
+    assert [float(line.attrib["dy"]) for line in lines[1:]] == pytest.approx(
+        [30 + 8 / 3] * 3, abs=0.01
+    )
+
+
+def _manual_line(*runs: tuple[str, float]) -> Paragraph:
+    """Build a line with 30px manual leading and explicit visible run sizes."""
+    spans = [
+        Span(
+            0,
+            len(content),
+            content,
+            StyleSheet(
+                name="",
+                style_sheet_data={
+                    "FontSize": size,
+                    "AutoLeading": False,
+                    "Leading": 30.0,
+                },
+            ),
+        )
+        for content, size in runs
+    ]
+    return Paragraph(
+        style=ParagraphSheet(name="", default_style_sheet=0, properties={}),
+        spans=spans,
+    )
+
+
+@pytest.mark.parametrize(
+    "first_auto, second_auto, sizes, expected_advance",
+    [
+        (True, False, (16.0, 32.0), 30.0),
+        (False, True, (32.0, 16.0), 19.2),
+    ],
+)
+def test_native_break_between_auto_and_manual_leading_has_no_size_correction(
+    monkeypatch: pytest.MonkeyPatch,
+    first_auto: bool,
+    second_auto: bool,
+    sizes: tuple[float, float],
+    expected_advance: float,
+) -> None:
+    """Pin the unmeasured leading-transition behavior tracked in #545."""
+    paragraphs = []
+    for content, size, auto in zip("AB", sizes, (first_auto, second_auto)):
+        paragraphs.append(
+            Paragraph(
+                style=ParagraphSheet(name="", default_style_sheet=0, properties={}),
+                spans=[
+                    Span(
+                        0,
+                        1,
+                        content,
+                        StyleSheet(
+                            name="",
+                            style_sheet_data={
+                                "FontSize": size,
+                                "AutoLeading": auto,
+                                "Leading": 30.0,
+                            },
+                        ),
+                    )
+                ],
+            )
+        )
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 2
+    assert float(lines[1].attrib["dy"]) == pytest.approx(expected_advance)
+
+
+def test_native_break_size_excludes_carriage_return() -> None:
+    """A break character's own style cannot determine the line size."""
+    paragraph = _manual_line(("X", 32.0), ("\r", 100.0))
+    assert text_module._visible_font_size(paragraph) == 32.0
+    assert text_module._visible_font_size(_manual_line(("\r", 100.0))) is None
+
+
+def test_typesetting_soft_break_runs_form_one_logical_paragraph() -> None:
+    """Photoshop puts ETX at a run boundary inside one logical paragraph."""
+    _, setting = _first_text_setting("texts/manual-leading-soft-break.psd")
+    paragraphs = list(setting)
+    assert len(paragraphs) == 2
+    joined = text_module._logical_paragraphs(paragraphs)
+    assert len(joined) == 1
+    assert [(span.text, span.style.font_size) for span in joined[0]] == [
+        ("A\x03", 16.0),
+        ("B\r", 32.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    "direction, axis, expected",
+    [
+        (WritingDirection.HORIZONTAL_TB, "dy", [46.0, 27.0]),
+        (WritingDirection.VERTICAL_RL, "dx", [-46.0, -27.0]),
+    ],
+)
+def test_native_soft_break_uses_each_visual_line_size(
+    monkeypatch: pytest.MonkeyPatch,
+    direction: WritingDirection,
+    axis: str,
+    expected: list[float],
+) -> None:
+    """Shift+Enter breaks a line without applying paragraph spacing."""
+    first = _manual_line(("A\x03", 16.0), ("B\r", 32.0))
+    first.style.properties["SpaceAfter"] = 8.0
+    second = _manual_line(("C", 16.0))
+    second.style.properties["SpaceBefore"] = 5.0
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter([first, second]))
+    monkeypatch.setattr(
+        TypeSetting, "writing_direction", property(lambda self: direction)
+    )
+
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 3
+    assert [float(line.attrib[axis]) for line in lines[1:]] == pytest.approx(expected)
+    assert "\x03" not in ET.tostring(svg, encoding="unicode")
+
+
+def test_native_consecutive_soft_breaks_keep_blank_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A blank soft-broken line still consumes one leading advance."""
+    paragraph = _manual_line(("A\x03\x03B", 16.0))
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter([paragraph]))
+
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 3
+    assert [float(line.attrib["dy"]) for line in lines[1:]] == [30.0, 30.0]
+
+
+def test_native_trailing_soft_break_keeps_blank_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trailing Shift+Enter leaves an empty line after the visible text."""
+    paragraph = _manual_line(("A\x03", 16.0))
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter([paragraph]))
+
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 2
+    assert float(lines[1].attrib["dy"]) == pytest.approx(30.0)
+    assert "".join(lines[1].itertext()) == ""
+    assert "\x03" not in ET.tostring(svg, encoding="unicode")
+
+
+def test_foreignobject_soft_break_keeps_one_paragraph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A soft break makes two visual lines inside one XHTML paragraph."""
+    paragraphs = [_manual_line(("A\x03", 16.0)), _manual_line(("B\r", 16.0))]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
+    svg = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    ).svg
+    xhtml_paragraphs = svg.findall(".//{http://www.w3.org/1999/xhtml}p")
+    assert len(xhtml_paragraphs) == 1
+    assert len(xhtml_paragraphs[0].findall("{http://www.w3.org/1999/xhtml}span")) == 2
+    assert "\x03" not in ET.tostring(svg, encoding="unicode")
+
+
+@requires_playwright
+@pytest.mark.parametrize(
+    "content, expected_separation", [("A\x03B", 30), ("A\x03\x03B", 60)]
+)
+def test_foreignobject_soft_break_renders_two_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    content: str,
+    expected_separation: int,
+) -> None:
+    """Chromium lays out soft breaks and blank lines inside one paragraph."""
+    paragraph = _manual_line((content, 16.0))
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter([paragraph]))
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
+    rendered = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    ).rasterize(rasterizer=PlaywrightRasterizer())
+    tops = _line_ink_tops(rendered)
+    assert len(tops) == 2
+    assert tops[1] - tops[0] == pytest.approx(expected_separation, abs=1)
+
+
+@pytest.mark.parametrize(
+    "direction, axis, expected",
+    [
+        (WritingDirection.HORIZONTAL_TB, "dy", [30.0, 46.0, 14.0]),
+        (WritingDirection.VERTICAL_RL, "dx", [-30.0, -46.0, -14.0]),
+    ],
+)
+def test_native_break_handles_empty_and_mixed_size_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    direction: WritingDirection,
+    axis: str,
+    expected: list[float],
+) -> None:
+    """A blank line keeps the last visible size for the following break."""
+    paragraphs = [
+        _manual_line(("A", 16.0), ("\r", 100.0)),
+        _manual_line(("\r", 100.0)),
+        _manual_line(("B", 8.0), ("C", 32.0), ("\r", 100.0)),
+        _manual_line(("D", 16.0)),
+    ]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    monkeypatch.setattr(
+        TypeSetting, "writing_direction", property(lambda self: direction)
+    )
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert len(lines) == 4
+    assert [float(line.attrib[axis]) for line in lines[1:]] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "direction", [WritingDirection.HORIZONTAL_TB, WritingDirection.VERTICAL_RL]
+)
+def test_foreignobject_mixed_size_paragraphs_use_css_line_boxes(
+    monkeypatch: pytest.MonkeyPatch, direction: WritingDirection
+) -> None:
+    """Keep the CSS layout for mixed sizes instead of adding a guessed margin."""
+    paragraphs = [_manual_line(("A", 16.0)), _manual_line(("B", 32.0))]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    monkeypatch.setattr(
+        TypeSetting, "writing_direction", property(lambda self: direction)
+    )
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
+    svg = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    ).svg
+    nodes = svg.findall(".//{http://www.w3.org/1999/xhtml}p")
+    assert len(nodes) == 2
+    first, second = (_parse_style_string(node.attrib["style"]) for node in nodes)
+    assert first["font-size"] == "16px"
+    assert second["font-size"] == "32px"
+    assert first["line-height"] == second["line-height"] == "30px"
+    assert "margin-block-start" not in second
 
 
 def test_text_auto_leading_advances_vertical_columns(

@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Native text lines keep their position when font size changes across a break** (#539)
+  - Font-size changes after paragraph and Shift+Enter breaks no longer displace manually led lines.
 - **Tracked text can render wider than in Photoshop** (#529)
   - Remove trailing tracking from left-aligned SVG lines as well as centered and right-aligned lines, while preserving terminal ASCII kerning pairs in the resolved font.
 - **Manual kerning on the first character positions the line** (#537)
