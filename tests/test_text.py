@@ -7,7 +7,7 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageFilter
 from psd_tools import PSDImage
 from psd_tools.api.layers import TypeLayer
 from psd_tools.psd.descriptor import String as DescriptorString
@@ -4423,13 +4423,68 @@ def test_text_warp_arc_text_length_extreme(
     text_length = text_path.attrib.get("textLength")
 
     if should_have_text_length:
-        assert text_length == "100%", (
-            "Extreme warp (|value| > 50) should have textLength=100%"
+        assert text_length is not None
+        psdimage = PSDImage.open(get_fixture(psd_file))
+        layer = next(layer for layer in psdimage if isinstance(layer, TypeLayer))
+        assert float(text_length) == pytest.approx(
+            TypeSetting(layer._data).get_warp_path_length(), abs=0.01
         )
     else:
         assert text_length is None, (
             "Normal warp (|value| <= 50) should not have textLength attribute"
         )
+
+
+@pytest.mark.parametrize(
+    "alignment, start_offset",
+    [("left", "0%"), ("right", "100%")],
+)
+@requires_playwright
+@requires_arial
+def test_strong_warp_endpoint_alignment_matches_photoshop(
+    alignment: str, start_offset: str
+) -> None:
+    """Photoshop's one-line arc stays legible at either path endpoint."""
+    psdimage = PSDImage.open(get_fixture(f"texts/text-warp-arc-h+100-{alignment}.psd"))
+    layer = next(layer for layer in psdimage if isinstance(layer, TypeLayer))
+    setting = TypeSetting(layer._data)
+    assert len(list(setting)) == 1
+    assert setting.warp_value == 100
+    assert setting.warp_style == "warpArc"
+    assert (
+        next(iter(setting)).justification
+        == {
+            "left": Justification.LEFT,
+            "right": Justification.RIGHT,
+        }[alignment]
+    )
+
+    document = SVGDocument.from_psd(psdimage)
+    text_path = document.svg.find(".//textPath")
+    assert text_path is not None
+    assert text_path.attrib["startOffset"] == start_offset
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = document.rasterize(rasterizer=rasterizer)
+
+    photoshop_alpha = psdimage.composite().convert("RGBA").getchannel("A")
+    chromium_alpha = rendered.getchannel("A")
+    photoshop_ink = np.asarray(photoshop_alpha) > 128
+    chromium_ink = np.asarray(chromium_alpha) > 128
+    photoshop_nearby = (
+        np.asarray(photoshop_alpha.filter(ImageFilter.MaxFilter(9))) > 128
+    )
+    chromium_nearby = np.asarray(chromium_alpha.filter(ImageFilter.MaxFilter(9))) > 128
+
+    # Allow font rasterization differences of four pixels. Both directions
+    # matter: recall catches clipped glyphs, precision catches overflow.
+    recall = np.count_nonzero(photoshop_ink & chromium_nearby) / np.count_nonzero(
+        photoshop_ink
+    )
+    precision = np.count_nonzero(chromium_ink & photoshop_nearby) / np.count_nonzero(
+        chromium_ink
+    )
+    assert recall > 0.9
+    assert precision > 0.9
 
 
 @pytest.mark.parametrize(

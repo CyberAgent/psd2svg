@@ -817,6 +817,7 @@ class TextConverter(ConverterProtocol):
         text_setting: TypeSetting,
         text_node: ET.Element,
         start_offset: str,
+        single_paragraph: bool,
     ) -> tuple[ET.Element, ET.Element]:
         """Create a textPath for a warped text layer."""
         defs = self.create_node("defs")
@@ -826,14 +827,16 @@ class TextConverter(ConverterProtocol):
             d=text_setting.get_warp_path(),
             id=self.auto_id("warp-path"),
         )
-        # NOTE: Due to browser inconsistencies with textLength on textPath,
-        # we only set textLength for extreme warp values to better match Photoshop.
-        text_length = (
-            "100%"
-            if text_setting.warp_style == "warpArc"
-            and abs(text_setting.warp_value) > 50
-            else None
-        )
+        # Chromium resolves a percentage against the SVG viewport, not the
+        # curved path. At either endpoint that extends text past the path and
+        # clips glyphs. Use the actual path length for supported single lines.
+        text_length = None
+        if text_setting.warp_style == "warpArc" and abs(text_setting.warp_value) > 50:
+            text_length = (
+                svg_utils.num2str(text_setting.get_warp_path_length())
+                if single_paragraph
+                else "100%"
+            )
         text_path_node = self.create_node(
             "textPath",
             parent=text_node,
@@ -924,18 +927,19 @@ class TextConverter(ConverterProtocol):
         if text_setting.has_warp():
             # Keep the existing placement for unsupported multi-paragraph warp
             # and Justify All until those modes have their own rendering rules.
-            start_offset = "50%"
-            if (
+            single_paragraph = (
                 len(paragraphs) == 1
                 and paragraphs[0].justification != Justification.JUSTIFY_ALL
-            ):
+            )
+            start_offset = "50%"
+            if single_paragraph:
                 start_offset = {
                     None: "0%",
                     "middle": "50%",
                     "end": "100%",
                 }[paragraphs[0].get_text_anchor()]
             container_node, warp_path = self._create_text_path_node(
-                text_setting, text_node, start_offset
+                text_setting, text_node, start_offset, single_paragraph
             )
 
         # Paragraph baselines advance along the block axis. Keep the absolute offset

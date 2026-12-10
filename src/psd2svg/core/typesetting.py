@@ -1078,6 +1078,16 @@ class TypeSetting:
             commands.append("A%s 0 0 0 %s" % (point(radius, radius), point(x2, y2)))
         return " ".join(commands)
 
+    def get_warp_path_length(self) -> float:
+        """Return the length of the emitted arc (or straight-line fallback)."""
+        if self.warp_rotate != "Hrzn" or self.warp_value == 0:
+            return self.bounding_box.width
+        angle = math.pi * abs(self.warp_value) / 100
+        radius = (self.bounding_box.width + self.bounding_box.height) / (
+            2 * math.sin(angle / 2)
+        )
+        return radius * angle
+
 
 def _color_to_argb(
     color: DictElement, fallback: tuple[float, float, float, float]
