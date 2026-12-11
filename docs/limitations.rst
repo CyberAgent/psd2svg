@@ -699,10 +699,10 @@ resolves fonts.
      - Bounding box text is wrapped by the renderer (``text_wrapping_mode=1``), so line breaks can differ from Photoshop.
    * - ``text-wrapping-not-applied``
      - note
-     - Bounding box text keeps the line breaks computed by Photoshop and does not rewrap.
+     - Bounding box text keeps explicit paragraph and Shift+Enter breaks but does not wrap automatically, so lines Photoshop wrapped to fit the box run on.
    * - ``text-justify-all-approximated``
      - note
-     - Justify All is approximated with ``textLength``.
+     - Justify All is approximated with ``textLength`` (native text) or ``text-align: justify``, which leaves the last line unjustified (``<foreignObject>`` text).
    * - ``text-overflow``
      - warning
      - Text needs more room than its box (``required`` and ``available`` in px) and renders outside it.

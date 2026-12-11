@@ -884,8 +884,9 @@ class TextConverter(ConverterProtocol):
             else:
                 self.report(
                     "text-wrapping-not-applied",
-                    "Bounding box text keeps the line breaks Photoshop computed; "
-                    "it does not rewrap when the font or renderer differs.",
+                    "Bounding box text keeps explicit paragraph and Shift+Enter "
+                    "breaks but does not wrap automatically, so lines Photoshop "
+                    "wrapped to fit the box run on.",
                 )
 
         if use_foreign_object:
@@ -2184,6 +2185,12 @@ class TextConverter(ConverterProtocol):
             Justification.JUSTIFY_LAST_CENTER: "justify",  # Approximation
             Justification.JUSTIFY_ALL: "justify",  # Approximation
         }
+        if paragraph.justification == Justification.JUSTIFY_ALL:
+            self.report(
+                "text-justify-all-approximated",
+                "Justify All is approximated with text-align: justify, which "
+                "leaves the last line of a paragraph unjustified.",
+            )
         text_align = justification_map.get(paragraph.justification, "left")
         if text_align != "left":  # Skip default
             styles["text-align"] = text_align

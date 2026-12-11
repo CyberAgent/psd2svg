@@ -5811,3 +5811,11 @@ def test_justify_all_reports_approximation() -> None:
     )
     (item,) = _codes(document, "text-justify-all-approximated")
     assert item.layer_path is not None
+
+
+def test_justify_all_reports_approximation_in_foreign_object_mode() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/paragraph-shapetype1-justification6.psd")),
+        text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT,
+    )
+    assert _codes(document, "text-justify-all-approximated")
