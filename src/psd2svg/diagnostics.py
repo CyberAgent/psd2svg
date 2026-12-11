@@ -3,7 +3,7 @@
 import enum
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -77,9 +77,14 @@ class Diagnostic:
 class DiagnosticCollector:
     """Ordered collection of diagnostics, deduplicated by case and layer."""
 
-    def __init__(self) -> None:
+    def __init__(self, existing: Iterable[Diagnostic] = ()) -> None:
+        """Start with already-recorded diagnostics, which are not logged again."""
         self._items: list[Diagnostic] = []
         self._seen: set[tuple[object, ...]] = set()
+        for diagnostic in existing:
+            if diagnostic._key() not in self._seen:
+                self._seen.add(diagnostic._key())
+                self._items.append(diagnostic)
 
     def add(self, diagnostic: Diagnostic) -> bool:
         """Record a diagnostic and log it; return False if it is a duplicate."""
