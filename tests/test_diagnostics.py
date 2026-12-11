@@ -8,6 +8,7 @@ from psd_tools.api import layers
 
 from psd2svg import Diagnostic, Severity, SVGDocument
 from psd2svg.core.converter import Converter
+from psd2svg.core.font_utils import FontInfo
 from psd2svg.diagnostics import DiagnosticCollector
 from tests.conftest import get_fixture
 
@@ -160,3 +161,17 @@ def test_numerically_equal_details_deduplicate(
     for value in (a, b):
         collector.add(Diagnostic("c", Severity.NOTE, "m", detail={"x": value}))  # type: ignore[dict-item]
     assert len(collector.items) == (1 if same else 2)
+
+
+def test_document_reports_font_missing_once_per_font(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(FontInfo, "resolve", classmethod(lambda cls, *a, **k: None))
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture("texts/style-bold.psd")))
+    document.tostring(embed_fonts=True)
+    document.tostring(embed_fonts=True)
+
+    missing = [d for d in document.diagnostics if d.code == "font-missing"]
+    assert missing
+    assert all(d.severity is Severity.WARNING and d.layer is None for d in missing)
+    assert len({d.detail["font"] for d in missing}) == len(missing)

@@ -14,7 +14,7 @@ from psd_tools.psd.descriptor import String as DescriptorString
 from psd_tools.psd.engine_data import Float, Integer
 from psd_tools.psd.engine_data import String as EngineString
 
-from psd2svg import SVGDocument
+from psd2svg import Diagnostic, Severity, SVGDocument
 from psd2svg.core import text as text_module
 from psd2svg.core.converter import Converter
 from psd2svg.core.text import (
@@ -725,7 +725,7 @@ def test_text_style_faux_bold() -> None:
 
 
 def test_text_style_faux_bold_yields_to_character_stroke(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A span with a character stroke keeps the stroke and loses the thickening.
 
@@ -737,15 +737,17 @@ def test_text_style_faux_bold_yields_to_character_stroke(
         StyleSheet, "stroke_color", property(lambda self: (1.0, 1.0, 0.0, 0.0))
     )
 
-    with caplog.at_level(logging.DEBUG):
-        svg = convert_psd_to_svg("texts/style-faux-bold.psd")
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/style-faux-bold.psd"))
+    )
+    svg = document.svg
 
     # The character stroke is shared by both spans, so it lands on <text>.
     text = svg.find(".//text")
     assert text is not None
     assert text.attrib["stroke"] == "#ff0000"
     assert svg.findall(".//*[@stroke-width]") == []
-    assert "Faux bold is not applied" in caplog.text
+    assert _codes(document, "text-faux-bold-skipped")
 
 
 def test_text_style_faux_bold_skips_unfilled_span(
@@ -3881,25 +3883,23 @@ def test_foreignobject_container_does_not_clip() -> None:
     assert _parse_style_string(div.attrib.get("style", ""))["overflow"] == "visible"
 
 
-def test_foreignobject_warns_when_text_cannot_fit_its_box(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def _codes(document: SVGDocument, code: str) -> list[Diagnostic]:
+    return [item for item in document.diagnostics if item.code == code]
+
+
+def test_foreignobject_warns_when_text_cannot_fit_its_box() -> None:
     """Text that overflows on one line per paragraph overflows however it wraps."""
     psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
-    with caplog.at_level(logging.INFO, logger="psd2svg.core.text"):
-        SVGDocument.from_psd(
-            psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
-        )
+    document = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
 
-    overflow = [record for record in caplog.records if "overflows it" in record.message]
-    assert len(overflow) == 1, caplog.text
-    assert "112.00px" in overflow[0].getMessage()
-    assert "102.47px" in overflow[0].getMessage()
+    (overflow,) = _codes(document, "text-overflow")
+    assert overflow.severity is Severity.WARNING
+    assert overflow.detail == {"required": 112.0, "available": 102.47}
 
 
-def test_foreignobject_empty_paragraph_does_not_trigger_the_warning(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_foreignobject_empty_paragraph_does_not_trigger_the_warning() -> None:
     """A paragraph that strips to nothing occupies no line, so it adds no height.
 
     A trailing carriage return is ordinary in PSD text; counting it as a line
@@ -3908,16 +3908,15 @@ def test_foreignobject_empty_paragraph_does_not_trigger_the_warning(
     empty third would put the floor at 112.00px.
     """
     psdimage = PSDImage.open(get_fixture("texts/whitespaces-shapetype1.psd"))
-    with caplog.at_level(logging.INFO, logger="psd2svg.core.text"):
-        SVGDocument.from_psd(
-            psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
-        )
+    document = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
 
-    assert not [record for record in caplog.records if "overflows it" in record.message]
+    assert not _codes(document, "text-overflow")
 
 
 def test_foreignobject_overflow_measures_the_block_axis(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """vertical-rl advances along x, so the box's block axis is its width.
 
@@ -3931,12 +3930,11 @@ def test_foreignobject_overflow_measures_the_block_axis(
         property(lambda self: WritingDirection.VERTICAL_RL),
     )
     psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
-    with caplog.at_level(logging.INFO, logger="psd2svg.core.text"):
-        SVGDocument.from_psd(
-            psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
-        )
+    document = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
 
-    assert not [record for record in caplog.records if "overflows it" in record.message]
+    assert not _codes(document, "text-overflow")
 
 
 @requires_playwright
@@ -4556,20 +4554,13 @@ def test_text_whitespace_preservation_foreign_object() -> None:
     )
 
 
-def test_text_style_horizontal_scale_warning(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Test that scaled text logs a warning about browser compatibility."""
-    # Capture warning logs
-    with caplog.at_level(logging.INFO):
-        svg = convert_psd_to_svg("texts/style-horizontally-scale-200.psd")
-
-    # Should log a warning about text scaling not being supported
-    assert any(
-        "text scaling" in record.message.lower()
-        and "not supported" in record.message.lower()
-        for record in caplog.records
-    ), "Should warn about text scaling not being supported by browsers"
+def test_text_style_horizontal_scale_diagnostic() -> None:
+    """Scaled spans report that renderers ignore the tspan transform."""
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/style-horizontally-scale-200.psd"))
+    )
+    svg = document.svg
+    assert _codes(document, "text-span-scale-unsupported")
 
     # Transform should still be on tspan (even though it won't render)
     tspan_with_transform = svg.find(".//tspan[@transform]")
@@ -4579,14 +4570,11 @@ def test_text_style_horizontal_scale_warning(
     )
 
 
-def test_text_style_vertical_scale_warning(caplog: pytest.LogCaptureFixture) -> None:
-    """Test that vertically scaled text logs a warning."""
-    with caplog.at_level(logging.INFO):
-        convert_psd_to_svg("texts/style-vertically-scale-200.psd")
-
-    assert any("text scaling" in record.message.lower() for record in caplog.records), (
-        "Should warn about text scaling"
+def test_text_style_vertical_scale_diagnostic() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/style-vertically-scale-200.psd"))
     )
+    assert _codes(document, "text-span-scale-unsupported")
 
 
 def test_text_style_uniform_scale_no_warning(
@@ -5793,3 +5781,41 @@ def test_character_alignment_offsets_stay_on_their_own_span(
     )
     shifts = [tspan.attrib.get("baseline-shift") for tspan in text.findall("tspan")]
     assert shifts == ["12.16", "12.16"]
+
+
+def test_bounding_box_text_reports_the_wrapping_mode() -> None:
+    psdimage = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
+
+    native = SVGDocument.from_psd(psdimage)
+    assert _codes(native, "text-wrapping-not-applied")
+    assert not _codes(native, "text-wrapping-renderer-dependent")
+
+    wrapped = SVGDocument.from_psd(
+        psdimage, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT
+    )
+    assert _codes(wrapped, "text-wrapping-renderer-dependent")
+    assert not _codes(wrapped, "text-wrapping-not-applied")
+
+
+def test_point_text_reports_no_wrapping_diagnostic() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/paragraph-shapetype0-justification0.psd"))
+    )
+    assert not _codes(document, "text-wrapping-not-applied")
+    assert not _codes(document, "text-wrapping-renderer-dependent")
+
+
+def test_justify_all_reports_approximation() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/paragraph-shapetype1-justification6.psd"))
+    )
+    (item,) = _codes(document, "text-justify-all-approximated")
+    assert item.layer_path is not None
+
+
+def test_justify_all_reports_approximation_in_foreign_object_mode() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/paragraph-shapetype1-justification6.psd")),
+        text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT,
+    )
+    assert _codes(document, "text-justify-all-approximated")

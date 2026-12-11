@@ -679,6 +679,52 @@ The following Photoshop features are not supported:
 * Actions and scripts
 * Layer comps (only the active comp is converted)
 
+Diagnostic Codes
+----------------
+
+``SVGDocument.diagnostics`` records each conversion that differs from the PSD
+(see :doc:`api-reference`). Codes are stable. Layer codes carry the layer name and
+path; font codes concern the document and are added when ``tostring()`` or ``save()``
+resolves fonts.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
+   * - ``text-wrapping-renderer-dependent``
+     - note
+     - Bounding box text is wrapped by the renderer (``text_wrapping_mode=1``), so line breaks can differ from Photoshop.
+   * - ``text-wrapping-not-applied``
+     - note
+     - Bounding box text keeps explicit paragraph and Shift+Enter breaks but does not wrap automatically, so lines Photoshop wrapped to fit the box run on.
+   * - ``text-justify-all-approximated``
+     - note
+     - Justify All is approximated with ``textLength`` (native text) or ``text-align: justify``, which leaves the last line unjustified (``<foreignObject>`` text).
+   * - ``text-overflow``
+     - warning
+     - Text needs more room than its box (``required`` and ``available`` in px) and renders outside it.
+   * - ``text-span-scale-unsupported``
+     - note
+     - Non-uniform scaling of a span is ignored by renderers, which skip ``transform`` on ``<tspan>``.
+   * - ``text-faux-bold-skipped``
+     - note
+     - A span with a character stroke loses faux bold; only the stroke is emitted.
+   * - ``text-upright-renderer-dependent``
+     - note
+     - Upright glyphs in vertical text use ``text-orientation``, which only Chromium supports in SVG.
+   * - ``font-missing``
+     - warning
+     - A font was not found on this system; the SVG keeps the PostScript name (``font``).
+   * - ``font-face-conflict``
+     - warning
+     - Two embedded fonts share one ``@font-face`` descriptor, so the renderer's pick is undefined.
+   * - ``font-embed-failed``
+     - warning
+     - A font file could not be embedded (``font``).
+
 Browser Compatibility
 ---------------------
 

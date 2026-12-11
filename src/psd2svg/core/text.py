@@ -52,6 +52,7 @@ from psd2svg.core.typesetting import (
     TypeSetting,
     WritingDirection,
 )
+from psd2svg.diagnostics import Severity
 
 logger = logging.getLogger(__name__)
 
@@ -146,13 +147,6 @@ class TextScaling(NamedTuple):
     font_size: float
     baseline_size: float
     transform_scale: tuple[float, float] | None
-
-
-def _log_faux_bold_skipped() -> None:
-    logger.debug(
-        "Faux bold is not applied to a span that also has a character stroke; "
-        "the stroke is emitted alone."
-    )
 
 
 def _alignment_em_fraction(
@@ -862,6 +856,13 @@ def _needs_whitespace_preservation(text: str) -> bool:
 class TextConverter(ConverterProtocol):
     """Mixin for text layers."""
 
+    def _report_faux_bold_skipped(self) -> None:
+        self.report(
+            "text-faux-bold-skipped",
+            "Faux bold is not applied to a span that also has a character stroke; "
+            "the stroke is emitted alone.",
+        )
+
     def create_text_node(self, layer: layers.TypeLayer) -> ET.Element:
         """Create SVG text node from a TypeLayer."""
         text_setting = TypeSetting(layer._data)
@@ -873,8 +874,23 @@ class TextConverter(ConverterProtocol):
             and text_setting.shape_type == ShapeType.BOUNDING_BOX
         )
 
+        if text_setting.shape_type == ShapeType.BOUNDING_BOX:
+            if use_foreign_object:
+                self.report(
+                    "text-wrapping-renderer-dependent",
+                    "Bounding box text is wrapped by the renderer, so line breaks "
+                    "can differ from Photoshop.",
+                )
+            else:
+                self.report(
+                    "text-wrapping-not-applied",
+                    "Bounding box text keeps explicit paragraph and Shift+Enter "
+                    "breaks but does not wrap automatically, so lines Photoshop "
+                    "wrapped to fit the box run on.",
+                )
+
         if use_foreign_object:
-            return self._create_foreign_object_text(text_setting, layer.name)
+            return self._create_foreign_object_text(text_setting)
         else:
             return self._create_native_svg_text(text_setting)
 
@@ -1248,9 +1264,7 @@ class TextConverter(ConverterProtocol):
         )
         return inline_scale[0] if is_horizontal else inline_scale[1]
 
-    def _create_foreign_object_text(
-        self, text_setting: TypeSetting, layer_name: str
-    ) -> ET.Element:
+    def _create_foreign_object_text(self, text_setting: TypeSetting) -> ET.Element:
         """Create <foreignObject> with XHTML content for text wrapping.
 
         This method creates a foreignObject element containing XHTML div/p/span
@@ -1259,7 +1273,6 @@ class TextConverter(ConverterProtocol):
 
         Args:
             text_setting: TypeSetting object with text data.
-            layer_name: Name of the layer, for the overflow warning.
 
         Returns:
             foreignObject element containing XHTML content.
@@ -1296,7 +1309,7 @@ class TextConverter(ConverterProtocol):
         paragraphs = _logical_paragraphs(list(text_setting))
         has_hyphenation = any(p.style.auto_hyphenate for p in paragraphs)
 
-        self._warn_on_certain_overflow(paragraphs, text_setting, bounds, layer_name)
+        self._report_certain_overflow(paragraphs, text_setting, bounds)
 
         # Create XHTML div container with proper namespace
         container_styles = self._get_foreign_object_container_styles(
@@ -1499,7 +1512,10 @@ class TextConverter(ConverterProtocol):
             text_setting: Type setting object containing bounds information.
         """
         if paragraph.justification == Justification.JUSTIFY_ALL:
-            logger.debug("Justify All is not fully supported in SVG.")
+            self.report(
+                "text-justify-all-approximated",
+                "Justify All is approximated with textLength on the paragraph.",
+            )
             svg_utils.set_attribute(
                 paragraph_node,
                 "textLength",
@@ -1580,7 +1596,7 @@ class TextConverter(ConverterProtocol):
             if style.stroke_flag and stroke != "none":
                 # stroke/stroke-width are already taken by the PSD character
                 # stroke, whose own width psd2svg does not read yet.
-                _log_faux_bold_skipped()
+                self._report_faux_bold_skipped()
             elif fill_color != "none":
                 # Thicken the glyph in the colour it is painted in.
                 # get_fill_color() returns None both for SVG's default black and
@@ -1723,12 +1739,13 @@ class TextConverter(ConverterProtocol):
         # and it could not be applied to the <text> element.
         # (Uniform scaling is already handled via scaled_font_size above.)
         if scaling.transform_scale is not None:
-            logger.info(
+            self.report(
+                "text-span-scale-unsupported",
                 "Non-uniform text scaling on individual spans is not supported by "
                 "SVG renderers, which ignore transform on <tspan>. Advance widths "
                 "and text positions are preserved, but the glyphs will not be "
                 "scaled across the writing direction. Consider using "
-                "enable_text=False to rasterize text layers."
+                "enable_text=False to rasterize text layers.",
             )
 
             # Anchor the scale at the paragraph position so that it does not shift
@@ -1753,9 +1770,10 @@ class TextConverter(ConverterProtocol):
         ):
             # NOTE: Only Chromium-based browsers support
             # 'text-orientation: upright' for SVG.
-            logger.debug(
-                "Applying text-orientation: upright, but may not be supported "
-                "in SVG renderers."
+            self.report(
+                "text-upright-renderer-dependent",
+                "Upright glyphs use text-orientation, which only Chromium-based "
+                "browsers support in SVG.",
             )
             svg_utils.add_style(tspan, "text-orientation", "upright")
             # NOTE: glyph-orientation-vertical is deprecated but may help
@@ -1926,14 +1944,13 @@ class TextConverter(ConverterProtocol):
         default = _default_em_fraction(text_setting.writing_direction)
         return (fraction - default) * (reference_size - em)
 
-    def _warn_on_certain_overflow(
+    def _report_certain_overflow(
         self,
         paragraphs: list[Paragraph],
         text_setting: TypeSetting,
         bounds: Rectangle,
-        layer_name: str,
     ) -> None:
-        """Warn when the text cannot fit its box whatever the browser does.
+        """Report when the text cannot fit its box whatever the browser does.
 
         Photoshop's line breaking and the browser's do not agree, so text can
         need more of the block axis than the box holds. Counting every
@@ -1946,7 +1963,6 @@ class TextConverter(ConverterProtocol):
             paragraphs: Paragraphs of the layer, in order.
             text_setting: TypeSetting object, for the writing direction.
             bounds: Bounding box the paragraphs are laid out in.
-            layer_name: Name of the layer, to name in the warning.
         """
         minimum_extent = _minimum_block_extent(paragraphs)
         if minimum_extent is None:
@@ -1961,13 +1977,13 @@ class TextConverter(ConverterProtocol):
             box_extent = bounds.height
 
         if minimum_extent > box_extent:
-            logger.info(
-                "Text layer '%s' needs at least %.2fpx of its %.2fpx box and "
-                "overflows it; the overflow renders outside the box instead of "
-                "being clipped.",
-                layer_name,
-                minimum_extent,
-                box_extent,
+            self.report(
+                "text-overflow",
+                "Text needs more room than its box and overflows it; the overflow "
+                "renders outside the box instead of being clipped.",
+                severity=Severity.WARNING,
+                required=round(minimum_extent, 2),
+                available=round(box_extent, 2),
             )
 
     def _get_foreign_object_container_styles(
@@ -2169,6 +2185,12 @@ class TextConverter(ConverterProtocol):
             Justification.JUSTIFY_LAST_CENTER: "justify",  # Approximation
             Justification.JUSTIFY_ALL: "justify",  # Approximation
         }
+        if paragraph.justification == Justification.JUSTIFY_ALL:
+            self.report(
+                "text-justify-all-approximated",
+                "Justify All is approximated with text-align: justify, which "
+                "leaves the last line of a paragraph unjustified.",
+            )
         text_align = justification_map.get(paragraph.justification, "left")
         if text_align != "left":  # Skip default
             styles["text-align"] = text_align
@@ -2466,7 +2488,7 @@ class TextConverter(ConverterProtocol):
         if style.faux_bold:
             fill_color = style.get_fill_color()
             if style.stroke_flag and stroke_color != "none":
-                _log_faux_bold_skipped()
+                self._report_faux_bold_skipped()
             elif fill_color != "none":
                 em = self._foreign_object_font_size(span, text_setting)
                 width = svg_utils.num2str_with_unit(FAUX_BOLD_STROKE_RATIO * em)

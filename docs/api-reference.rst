@@ -24,7 +24,8 @@ Diagnostics
 ~~~~~~~~~~~
 
 ``SVGDocument.diagnostics`` lists the conversions that the SVG cannot
-reproduce faithfully, one entry per case and layer.
+reproduce faithfully, one entry per case and layer. The codes are listed in
+:doc:`limitations`.
 
 .. autoclass:: psd2svg.Diagnostic
    :members:
