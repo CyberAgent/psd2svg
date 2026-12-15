@@ -879,9 +879,13 @@ class TextConverter(ConverterProtocol):
             return self._create_native_svg_text(text_setting)
 
     def _create_text_path_node(
-        self, text_setting: TypeSetting, text_node: ET.Element
+        self,
+        text_setting: TypeSetting,
+        text_node: ET.Element,
+        start_offset: str,
+        single_paragraph: bool,
     ) -> tuple[ET.Element, ET.Element]:
-        """Create SVG textPath element from a TypeLayer."""
+        """Create a textPath for a warped text layer."""
         defs = self.create_node("defs")
         warp_path = self.create_node(
             "path",
@@ -889,18 +893,20 @@ class TextConverter(ConverterProtocol):
             d=text_setting.get_warp_path(),
             id=self.auto_id("warp-path"),
         )
-        # NOTE: Due to browser inconsistencies with textLength on textPath,
-        # we only set textLength for extreme warp values to better match Photoshop.
-        text_length = (
-            "100%"
-            if text_setting.warp_style == "warpArc"
-            and abs(text_setting.warp_value) > 50
-            else None
-        )
+        # Chromium resolves a percentage against the SVG viewport, not the
+        # curved path. At either endpoint that extends text past the path and
+        # clips glyphs. Use the actual path length for supported single lines.
+        text_length = None
+        if text_setting.warp_style == "warpArc" and abs(text_setting.warp_value) > 50:
+            text_length = (
+                svg_utils.num2str(text_setting.get_warp_path_length())
+                if single_paragraph
+                else "100%"
+            )
         text_path_node = self.create_node(
             "textPath",
             parent=text_node,
-            startOffset="50%",
+            startOffset=start_offset,
             href=svg_utils.get_uri(warp_path),
             lengthAdjust="spacingAndGlyphs",
             method="stretch",
@@ -930,6 +936,8 @@ class TextConverter(ConverterProtocol):
             for line_index, line in enumerate(_split_soft_lines(paragraph))
         ]
         paragraphs = [line for line, _ in native_lines]
+        if not paragraphs:
+            return self.create_node("text")
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -988,8 +996,21 @@ class TextConverter(ConverterProtocol):
         container_node = text_node
         warp_path = None
         if text_setting.has_warp():
+            # Keep the existing placement for unsupported multi-paragraph warp
+            # and Justify All until those modes have their own rendering rules.
+            single_paragraph = (
+                len(paragraphs) == 1
+                and paragraphs[0].justification != Justification.JUSTIFY_ALL
+            )
+            start_offset = "50%"
+            if single_paragraph:
+                start_offset = {
+                    None: "0%",
+                    "middle": "50%",
+                    "end": "100%",
+                }[paragraphs[0].get_text_anchor()]
             container_node, warp_path = self._create_text_path_node(
-                text_setting, text_node
+                text_setting, text_node, start_offset, single_paragraph
             )
 
         # Paragraph baselines advance along the block axis. Keep the absolute offset
