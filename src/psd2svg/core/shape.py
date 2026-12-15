@@ -654,7 +654,8 @@ def get_origin_scale(
     return (1.0, 1.0)
 
 
-# Shorter bounding-box side, in line weights, that keeps a masked line visible.
+# The default mask extends 10% beyond each edge of the centerline bounds.
+# At 5x weight that margin covers half the stroke even for shallow slopes.
 _MIN_BBOX_WEIGHT_RATIO = 5.0
 
 
