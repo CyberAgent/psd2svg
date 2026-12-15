@@ -730,7 +730,7 @@ resolves fonts.
      - An adjustment inside a clipping or mask context may not apply to its backdrop.
    * - ``gradient-unsupported``
      - warning
-     - A noise gradient, a non-linear/radial type or stripes interpolation is not supported (``reason``).
+     - A noise gradient, stripes interpolation, or a gradient type other than linear or radial is not supported (``reason``).
    * - ``gradient-approximated``
      - note
      - Stop midpoints are ignored, or perceptual, linear or smooth interpolation is rendered with classic stops (``reason``).
@@ -745,7 +745,7 @@ resolves fonts.
      - Inner and outer strokes, as a vector stroke or a stroke effect, are rendered centered (``alignment``).
    * - ``effect-unsupported``
      - warning
-     - A layer effect is omitted: satin, bevel and emboss, noise gradient stroke, or non-linear/radial gradient overlay and stroke (``effect``).
+     - A layer effect is omitted: satin, bevel and emboss, noise gradient stroke, or gradient overlay and stroke of a type other than linear or radial (``effect``).
    * - ``effect-approximated``
      - note
      - A layer effect is approximated, such as non-softer or gradient inner glow, or a gradient stroke falling back to a solid color (``effect``).
