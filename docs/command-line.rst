@@ -184,7 +184,7 @@ Write every diagnostic as ``text`` or ``json`` instead of the summary line. Each
 
 **--report-file PATH**
 
-Where ``--report`` writes; ``-`` (default) is stdout.
+Where ``--report`` writes; ``-`` (default) is stdout. Requires ``--report``. Non-finite numbers in ``detail`` appear as ``null`` in JSON.
 
 .. code-block:: bash
 

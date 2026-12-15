@@ -1,8 +1,10 @@
 import argparse
 import json
 import logging
+import math
 import sys
 from collections.abc import Sequence
+from typing import Any
 
 from psd2svg import Diagnostic, Severity, convert
 from psd2svg.core.typesetting import TextWrappingMode
@@ -150,8 +152,8 @@ def parse_args() -> tuple[argparse.Namespace, argparse.ArgumentParser]:
     parser.add_argument(
         "--report-file",
         metavar="PATH",
-        default="-",
-        help="Where --report writes; '-' is stdout. Default: -",
+        default=None,
+        help="Where --report writes; '-' is stdout. Requires --report. Default: -",
     )
     # Resource limit arguments
     parser.add_argument(
@@ -251,6 +253,17 @@ def format_summary(output: str, diagnostics: Sequence[Diagnostic]) -> str:
     return f"{output}: {', '.join(counts)} (use --report for details)"
 
 
+def _json_safe(value: Any) -> Any:
+    """Replace non-finite floats, which are not valid JSON, with ``None``."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 def format_report(diagnostics: Sequence[Diagnostic], report_format: str) -> str:
     """Render the full diagnostic list as ``text`` or ``json``."""
     if report_format == "json":
@@ -262,11 +275,12 @@ def format_report(diagnostics: Sequence[Diagnostic], report_format: str) -> str:
                     "message": d.message,
                     "layer": d.layer,
                     "layer_path": None if d.layer_path is None else list(d.layer_path),
-                    "detail": dict(d.detail),
+                    "detail": _json_safe(dict(d.detail)),
                 }
                 for d in diagnostics
             ],
             indent=2,
+            allow_nan=False,
         )
     lines = []
     for d in diagnostics:
@@ -281,6 +295,9 @@ def main() -> None:
     """Main function to convert PSD to SVG or raster image."""
     args, parser = parse_args()
     logging.basicConfig(level=resolve_log_level(args))
+
+    if args.report_file is not None and args.report is None:
+        parser.error("--report-file requires --report")
 
     # Create ResourceLimits from CLI args with proper precedence
     try:
@@ -324,11 +341,12 @@ def main() -> None:
     if args.report is not None:
         report = format_report(document.diagnostics, args.report)
         text = report + "\n" if report else ""
-        if args.report_file == "-":
+        report_file = args.report_file or "-"
+        if report_file == "-":
             encoding = sys.stdout.encoding or "utf-8"
             sys.stdout.write(text.encode(encoding, "backslashreplace").decode(encoding))
         else:
-            with open(args.report_file, "w", encoding="utf-8") as f:
+            with open(report_file, "w", encoding="utf-8") as f:
                 f.write(text)
     elif not args.quiet:
         summary = format_summary(args.output, document.diagnostics)

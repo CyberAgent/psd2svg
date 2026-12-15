@@ -90,6 +90,26 @@ def test_report_json() -> None:
     assert json.loads(format_report([], "json")) == []
 
 
+def test_report_json_replaces_non_finite_with_null() -> None:
+    diagnostic = Diagnostic(
+        code="x",
+        severity=Severity.NOTE,
+        message="m",
+        detail={"a": float("nan"), "b": float("inf"), "c": 1.5},
+    )
+    text = format_report([diagnostic], "json")
+    assert "NaN" not in text and "Infinity" not in text
+    assert json.loads(text)[0]["detail"] == {"a": None, "b": None, "c": 1.5}
+
+
+def test_cli_report_file_requires_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, tmp_path, "--report-file", str(tmp_path / "r.txt"))
+    assert exc.value.code == 2
+
+
 def test_report_text() -> None:
     lines = format_report(_diagnostics(), "text").splitlines()
     assert lines[0] == "note a-note [layer 0/2 'L']: n1"
