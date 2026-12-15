@@ -13,7 +13,7 @@ from psd_tools.constants import Tag
 from psd_tools.psd import descriptor
 from psd_tools.psd.descriptor import UnitFloat
 from psd_tools.psd.tagged_blocks import ListElement, TaggedBlocks
-from psd_tools.terminology import Key, Unit
+from psd_tools.terminology import Enum, Key, Unit
 
 from psd2svg.core.converter import Converter
 from psd2svg.core.paint import PaintConverter, get_dash_offset_in_pixels
@@ -255,3 +255,23 @@ def test_stroked_shape_with_scaling_transform_is_a_path() -> None:
     assert len(stroked) == 1
     assert "transform" not in stroked[0].attrib
     assert stroked[0].attrib["stroke-width"] == "6"
+
+
+def test_unsupported_vector_fill_is_omitted() -> None:
+    psdimage = PSDImage.open(get_fixture("paint/linear-gradient-1.psd"))
+    layer = next(
+        layer
+        for layer in psdimage.descendants()
+        if Tag.VECTOR_STROKE_CONTENT_DATA in layer.tagged_blocks
+    )
+    content = layer.tagged_blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA)
+    for key in (Key.Color, Key.Gradient, Enum.Pattern):
+        content.pop(key, None)
+
+    converter = Converter(psdimage)
+    converter.build()
+
+    assert any(d.code == "fill-unsupported" for d in converter.diagnostics.items)
+    assert not any(n.get("fill") == "black" for n in converter.svg.iter())
+    shape = next(n for n in converter.svg.iter() if n.tag in ("path", "rect"))
+    assert shape.get("fill") == "none"

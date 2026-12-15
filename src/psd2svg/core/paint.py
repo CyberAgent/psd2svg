@@ -149,6 +149,7 @@ class PaintConverter(ConverterProtocol):
                 severity=Severity.WARNING,
                 kind=str(content_data.classID),
             )
+            svg_utils.set_attribute(node, "fill", "none")
         self.set_fill_opacity(layer, node)
 
     def set_fill_setting(
