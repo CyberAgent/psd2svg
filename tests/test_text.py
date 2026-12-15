@@ -4842,11 +4842,11 @@ def test_strong_warp_endpoint_alignment_matches_photoshop(
 
     # Allow font rasterization differences of four pixels. Both directions
     # matter: recall catches clipped glyphs, precision catches overflow.
-    recall = np.count_nonzero(photoshop_ink & chromium_nearby) / np.count_nonzero(
-        photoshop_ink
+    recall = int(np.count_nonzero(photoshop_ink & chromium_nearby)) / int(
+        np.count_nonzero(photoshop_ink)
     )
-    precision = np.count_nonzero(chromium_ink & photoshop_nearby) / np.count_nonzero(
-        chromium_ink
+    precision = int(np.count_nonzero(chromium_ink & photoshop_nearby)) / int(
+        np.count_nonzero(chromium_ink)
     )
     assert recall > 0.9
     assert precision > 0.9
