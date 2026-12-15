@@ -37,7 +37,10 @@ def test_noise_gradient_overlay_is_skipped(
     with caplog.at_level(logging.DEBUG, logger="psd2svg"):
         document = SVGDocument.from_psd(psdimage)
 
-    assert "Noise gradient is not supported; skipping gradient" in caplog.text
+    assert any(
+        d.code == "gradient-unsupported" and d.detail["reason"] == "noise"
+        for d in document.diagnostics
+    )
     assert not any(
         node.get("class") == "gradient-overlay-effect" for node in document.svg.iter()
     )
@@ -64,7 +67,10 @@ def test_noise_gradient_stroke_is_skipped(
     with caplog.at_level(logging.DEBUG, logger="psd2svg"):
         document = SVGDocument.from_psd(psdimage)
 
-    assert "Noise gradient stroke is not supported; skipping effect" in caplog.text
+    assert any(
+        d.code == "effect-unsupported" and d.detail["effect"] == "stroke"
+        for d in document.diagnostics
+    )
     assert not any(node.get("class") == "stroke-effect" for node in document.svg.iter())
 
 

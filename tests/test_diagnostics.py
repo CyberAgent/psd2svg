@@ -175,3 +175,41 @@ def test_document_reports_font_missing_once_per_font(
     assert missing
     assert all(d.severity is Severity.WARNING and d.layer is None for d in missing)
     assert len({d.detail["font"] for d in missing}) == len(missing)
+
+
+@pytest.mark.parametrize(
+    "fixture, adjustment",
+    [
+        ("black-and-white", "black-white"),
+        ("channel-mixer", "channel-mixer"),
+        ("color-lookup", "color-lookup"),
+        ("gradient-map", "gradient-map"),
+        ("photo-filter", "photo-filter"),
+        ("selective-color", "selective-color"),
+        ("vibrance", "vibrance"),
+    ],
+)
+def test_unsupported_adjustment_is_a_warning(fixture: str, adjustment: str) -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture(f"layer-types/{fixture}.psd"))
+    )
+
+    found = [d for d in document.diagnostics if d.code == "adjustment-unsupported"]
+    assert [d.detail["adjustment"] for d in found] == [adjustment]
+    assert found[0].severity is Severity.WARNING
+    assert found[0].layer is not None
+    assert found[0].layer_path is not None
+
+
+def test_preserve_luminosity_is_approximated() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(
+            get_fixture("adjustments/colorbalance-s+50_0_-50-m0_0_0-h0_0_0.psd")
+        )
+    )
+
+    assert any(
+        d.code == "adjustment-approximated"
+        and d.detail["reason"] == "preserve-luminosity"
+        for d in document.diagnostics
+    )

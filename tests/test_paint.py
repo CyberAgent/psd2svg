@@ -132,7 +132,10 @@ def test_noise_gradient_fill_is_skipped(
         converter = Converter(psdimage)
         converter.build()
 
-    assert "Noise gradient is not supported; skipping gradient" in caplog.text
+    assert any(
+        d.code == "gradient-unsupported" and d.detail["reason"] == "noise"
+        for d in converter.diagnostics.items
+    )
     assert not any(node.tag.endswith("Gradient") for node in converter.svg.iter())
     assert any(node.get("fill") == "none" for node in converter.svg.iter())
 

@@ -272,7 +272,10 @@ class ShapeConverter(ConverterProtocol):
             raise ValueError("Layer has no vector mask: %s", layer.name)
 
         if layer.vector_mask.initial_fill_rule:
-            logger.debug("Initial fill rule (inverted mask) is not supported yet.")
+            self.report(
+                "shape-fill-rule-unsupported",
+                "The inverted initial fill rule of the vector mask is ignored.",
+            )
 
         if self.enable_live_shapes and layer.has_origination():
             origination = layer.origination[path.index]
@@ -505,9 +508,10 @@ class ShapeConverter(ConverterProtocol):
                 id=self.auto_id("use"),
             )
             if "style" in node.attrib and "mix-blend-mode" in node.attrib["style"]:
-                logger.debug(
-                    "Mix-blend-mode may not work correctly with transformed "
-                    "shapes using clip-path or mask."
+                self.report(
+                    "blend-mode-renderer-dependent",
+                    "Mix-blend-mode on a transformed shape with clip-path or mask "
+                    "may not render correctly.",
                 )
             return use
         return node

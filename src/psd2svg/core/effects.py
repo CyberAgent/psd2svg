@@ -14,6 +14,7 @@ from psd2svg.core import color_utils
 from psd2svg.core.base import ConverterProtocol, is_vector_shape
 from psd2svg.core.constants import FILTER_BLEND_MODES
 from psd2svg.core.gradient import GradientInterpolation, is_noise_gradient
+from psd2svg.diagnostics import Severity
 
 logger = logging.getLogger(__name__)
 
@@ -165,9 +166,11 @@ class EffectConverter(ConverterProtocol):
             assert isinstance(effect, effects.Stroke)
             if effect.fill_type == Enum.GradientFill and effect.gradient is not None:
                 if is_noise_gradient(effect.gradient):
-                    logger.debug(
-                        "Noise gradient stroke is not supported; skipping effect: "
-                        f"'{layer.name}' ({layer.kind})"
+                    self.report(
+                        "effect-unsupported",
+                        "Noise gradient stroke is not supported and is omitted.",
+                        severity=Severity.WARNING,
+                        effect="stroke",
                     )
                     continue
 
@@ -279,9 +282,11 @@ class EffectConverter(ConverterProtocol):
                 elif effect.type == Enum.Radial:
                     gradient = self.add_radial_gradient(effect.gradient)
                 else:
-                    logger.debug(
-                        "Only linear and radial gradient strokes are supported: "
-                        f"{effect}"
+                    self.report(
+                        "effect-approximated",
+                        "Only linear and radial gradient strokes are supported; "
+                        "the stroke falls back to a solid color.",
+                        effect="stroke",
                     )
                     # Fallback to simple color.
                     flood_color = (
@@ -349,8 +354,12 @@ class EffectConverter(ConverterProtocol):
             elif effect.type == Enum.Radial:
                 gradient = self.add_radial_gradient(effect.gradient)
             else:
-                logger.debug(
-                    f"Only linear and radial gradient strokes are supported: {effect}"
+                self.report(
+                    "effect-unsupported",
+                    "Only linear and radial gradient strokes are supported; "
+                    "the stroke is omitted.",
+                    severity=Severity.WARNING,
+                    effect="stroke",
                 )
                 return use
             if gradient is None:
@@ -367,9 +376,10 @@ class EffectConverter(ConverterProtocol):
         # NOTE: Check position, phase, and offset.
         position = stroke_position(effect)
         if position != Enum.CenteredFrame:
-            logger.info(
-                "Only centered stroke position is supported in SVG: "
-                f"{Enum(position).name}"
+            self.report(
+                "stroke-alignment-unsupported",
+                "Inner and outer stroke effects are rendered centered.",
+                alignment=Enum(position).name,
             )
 
         return use
@@ -521,9 +531,13 @@ class EffectConverter(ConverterProtocol):
                     if isinstance(effect.type, bytes)
                     else str(effect.type)
                 )
-                logger.debug(
-                    "Only linear and radial gradient overlay are supported: "
-                    f"{effect_type_str}: '{layer.name}' ({layer.kind})"
+                self.report(
+                    "effect-unsupported",
+                    "Only linear and radial gradient overlays are supported; "
+                    "the overlay is omitted.",
+                    severity=Severity.WARNING,
+                    effect="gradient-overlay",
+                    type=effect_type_str,
                 )
                 continue
             if gradient is None:
@@ -699,17 +713,7 @@ class EffectConverter(ConverterProtocol):
             )
 
         if b"gs99" in effect.descriptor:
-            method = effect.descriptor[b"gs99"]
-            if method.enum == Enum.Perceptual:
-                logger.debug("Perceptual gradient interpolation is not accurate.")
-            elif method.enum == Enum.Linear:
-                logger.debug("Linear gradient interpolation is not accurate.")
-            elif method.enum == b"GIMs":  # Stripes
-                logger.debug("Stripes gradient interpolation is not supported yet.")
-            elif method.enum == b"Gcls":  # Classic
-                pass  # Default is classic
-            elif method.enum == Key.Smooth:  # Smooth
-                logger.debug("Smooth gradient interpolation is not accurate.")
+            self.report_gradient_interpolation(effect.descriptor[b"gs99"])
 
     def apply_pattern_overlay_effect(
         self, layer: layers.Layer, target: ET.Element
@@ -929,7 +933,12 @@ class EffectConverter(ConverterProtocol):
                 if isinstance(effect.glow_type, bytes)
                 else str(effect.glow_type)
             )
-            logger.debug(f"Only softer inner glow is supported: {glow_type_str}")
+            self.report(
+                "effect-approximated",
+                "Only the softer inner glow technique is supported.",
+                effect="inner-glow",
+                technique=glow_type_str,
+            )
         choke = float(effect.choke)
         size = float(effect.size)
 
@@ -941,8 +950,11 @@ class EffectConverter(ConverterProtocol):
         elif effect.gradient is not None:
             # Gradient-based glow: use first color stop as approximation
             # TODO: Support full gradient rendering for inner glow
-            logger.debug(
-                "Gradient-based inner glow is approximated using first color stop"
+            self.report(
+                "effect-approximated",
+                "Gradient inner glow is approximated with its first color stop.",
+                effect="inner-glow",
+                reason="gradient",
             )
             try:
                 grad_interp = GradientInterpolation(effect.gradient)
@@ -997,8 +1009,11 @@ class EffectConverter(ConverterProtocol):
         effect_list = list(layer.effects.find("satin", enabled=True))
         for effect in reversed(effect_list):
             assert isinstance(effect, effects.Satin)
-            logger.debug(
-                f"Satin effect is not supported yet: '{layer.name}' ({layer.kind})"
+            self.report(
+                "effect-unsupported",
+                "Satin effect is not supported and is omitted.",
+                severity=Severity.WARNING,
+                effect="satin",
             )
 
     def apply_bevel_emboss_effect(
@@ -1007,9 +1022,11 @@ class EffectConverter(ConverterProtocol):
         effect_list = list(layer.effects.find("bevelemboss", enabled=True))
         for effect in reversed(effect_list):
             assert isinstance(effect, effects.BevelEmboss)
-            logger.debug(
-                f"Bevel emboss effect is not supported yet: "
-                f"'{layer.name}' ({layer.kind})"
+            self.report(
+                "effect-unsupported",
+                "Bevel and emboss effect is not supported and is omitted.",
+                severity=Severity.WARNING,
+                effect="bevel-emboss",
             )
 
 
