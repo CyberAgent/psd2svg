@@ -428,14 +428,20 @@ To enable text wrapping:
   each line box to cover the smallest span on it, and the ascent and descent it
   would take to prevent that are not known when the markup is written
   (`#427 <https://github.com/CyberAgent/psd2svg/issues/427>`_)
-* With manual leading, a font-size change across an explicit paragraph break
-  can shift ``foreignObject`` lines relative to Photoshop
-  (`#543 <https://github.com/CyberAgent/psd2svg/issues/543>`_). Use native text
-  when exact break placement matters.
-* Text that does not fit its box renders outside it rather than being clipped,
-  because the browser breaks lines where Photoshop does not and clipping would
-  drop text Photoshop draws; the SVG canvas still bounds it, and an unbreakable
-  word wider than the box overflows the same way. A layer that cannot fit
+* Saved wraps require a matching ``Txt2`` story and a single horizontal
+  text column. Missing or incompatible records, vertical or warped text,
+  Shift+Enter, and characters outside the Unicode BMP fall back to browser
+  wrapping. When saved wraps are used, only the composed lines are emitted.
+  Text beyond the last visible line is omitted. Font substitution can still
+  change line widths.
+* When uniform-size paragraphs change size across a break, the converter
+  uses logical CSS margins and font-relative units to adjust line spacing.
+  Baseline leading also needs CSS ``text-box`` support. Results can vary with
+  the renderer and font. Missing ``LeadingType``, mixed sizes within a paragraph,
+  scaled characters and Shift+Enter retain the existing line box behavior.
+* With browser wrapping, text can overflow the box. Clipping could hide
+  text visible in Photoshop. The SVG canvas still bounds the output.
+  A layer that cannot fit
   however it wraps names its shortfall in an ``INFO`` message
   (`#449 <https://github.com/CyberAgent/psd2svg/issues/449>`_)
 * Point text (ShapeType=0) always uses native SVG ``<text>`` elements, regardless of this setting
@@ -700,7 +706,7 @@ resolves fonts.
      - Meaning
    * - ``text-wrapping-renderer-dependent``
      - note
-     - Bounding box text is wrapped by the renderer (``text_wrapping_mode=1``), so line breaks can differ from Photoshop.
+     - No saved wraps were applied in ``foreignObject`` mode. The browser chooses line breaks, which can differ from Photoshop.
    * - ``text-wrapping-not-applied``
      - note
      - Bounding box text keeps explicit paragraph and Shift+Enter breaks but does not wrap automatically, so lines Photoshop wrapped to fit the box run on.

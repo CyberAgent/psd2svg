@@ -5937,3 +5937,41 @@ def test_justify_all_reports_approximation_in_foreign_object_mode() -> None:
         text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT,
     )
     assert _codes(document, "text-justify-all-approximated")
+
+
+@requires_playwright
+@pytest.mark.parametrize("sizes", ["16-32", "32-16"])
+def test_wrapped_paragraph_size_change(sizes: str) -> None:
+    """Compare all six ink bands, including the gap across the paragraph break."""
+    psd = PSDImage.open(get_fixture(f"texts/box-wrap-Times-Roman-{sizes}.psd"))
+    doc = SVGDocument.from_psd(psd, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT)
+    renderer = PlaywrightRasterizer()
+    try:
+        actual = _ink_row_tops(doc.rasterize(rasterizer=renderer))
+    finally:
+        renderer.close()
+    expected = _ink_row_tops(psd.composite())
+    assert len(actual) == len(expected) == 6
+    assert np.diff(actual) == pytest.approx(np.diff(expected), abs=3)
+
+
+def test_foreignobject_auto_leading_across_empty_paragraph(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paragraphs = [
+        _manual_line(("A", 16)),
+        _manual_line(("\r", 16)),
+        _manual_line(("B", 32)),
+    ]
+    for paragraph in paragraphs:
+        paragraph.style.properties.update(LeadingType=1, AutoLeading=1.75)
+        paragraph.spans[0].style.style_sheet_data["AutoLeading"] = True
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    psd = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
+    doc = SVGDocument.from_psd(psd, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT)
+    first, blank, last = [
+        _parse_style_string(node.attrib["style"]) for node in doc.svg.findall(".//{*}p")
+    ]
+    assert first["line-height"] == blank["line-height"] == "28px"
+    assert blank["block-size"] == "1lh"
+    assert last["line-height"] == "56px"

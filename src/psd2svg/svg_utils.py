@@ -377,7 +377,7 @@ def _fix_xhtml_namespace_prefixes(svg_string: str) -> str:
     Note:
         - Handles multiple foreignObject elements, but not nested foreignObject tags
         - Works with any namespace prefix (html, ns0, ns1, etc.)
-        - Only modifies XHTML elements (div, p, span) inside foreignObject
+        - Only modifies XHTML elements (div, p, span, br) inside foreignObject
         - Keeps declarations used by prefixed names that are not rewritten
         - Adds xmlns declaration to first XHTML element in each foreignObject
     """
@@ -462,10 +462,10 @@ def _fix_xhtml_namespace_prefixes(svg_string: str) -> str:
     def rewrite_foreign_object(fragment: str) -> str:
         for prefix in prefixes:
             fragment = re.sub(
-                f"<{re.escape(prefix)}:(div|p|span)(?=[\\s/>])", r"<\1", fragment
+                f"<{re.escape(prefix)}:(div|p|span|br)(?=[\\s/>])", r"<\1", fragment
             )
             fragment = re.sub(
-                f"</{re.escape(prefix)}:(div|p|span)>", r"</\1>", fragment
+                f"</{re.escape(prefix)}:(div|p|span|br)>", r"</\1>", fragment
             )
 
         for prefix in prefixes:

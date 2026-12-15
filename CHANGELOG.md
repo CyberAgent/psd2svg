@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Preserve Photoshop wraps and improve paragraph spacing in `foreignObject` text** (#534, #543)
+  - Use saved breaks for compatible horizontal text boxes and adjust CSS line spacing when font size changes between paragraphs.
+
 - **Single-paragraph warped text follows paragraph alignment on its path** (#541)
   - Set `textPath` startOffset to the start, midpoint, or end for left, center, or right alignment.
 - **Native text lines keep their position when font size changes across a break** (#539)
