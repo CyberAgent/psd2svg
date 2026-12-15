@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Adjustment, gradient, stroke and effect limitations reported as diagnostics** (#551)
+  - Unsupported adjustments, gradients, fills, strokes and effects, and approximated ones, appear in `SVGDocument.diagnostics`; codes are listed in `docs/limitations.rst`.
+
 - **Text and font cases reported as diagnostics** (#548)
   - Wrapping, Justify All, overflow, span scaling, faux bold, missing fonts and embedding failures appear in `SVGDocument.diagnostics`; codes are listed in `docs/limitations.rst`.
 

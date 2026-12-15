@@ -19,6 +19,7 @@ structures and descriptors are different.
 
 import logging
 import xml.etree.ElementTree as ET
+from typing import Any
 
 from psd_tools import PSDImage
 from psd_tools.api import adjustments, layers, pil_io
@@ -31,6 +32,7 @@ from psd2svg import svg_utils
 from psd2svg.core import color_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.gradient import GradientInterpolation, is_noise_gradient
+from psd2svg.diagnostics import Severity
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,13 @@ class PaintConverter(ConverterProtocol):
                 self.set_pattern_transform(layer, content_data, pattern)
                 svg_utils.set_attribute(node, "fill", svg_utils.get_funciri(pattern))
         else:
-            logger.debug(f"Unsupported fill content: {content_data}")
+            self.report(
+                "fill-unsupported",
+                "Fill content is not supported and is omitted.",
+                severity=Severity.WARNING,
+                kind=str(content_data.classID),
+            )
+            svg_utils.set_attribute(node, "fill", "none")
         self.set_fill_opacity(layer, node)
 
     def set_fill_setting(
@@ -187,7 +195,11 @@ class PaintConverter(ConverterProtocol):
 
         stroke = layer.stroke
         if stroke.line_alignment != "center":
-            logger.debug("Inner or outer stroke is not supported yet.")
+            self.report(
+                "stroke-alignment-unsupported",
+                "Inner and outer stroke alignment is rendered centered.",
+                alignment=str(stroke.line_alignment),
+            )
             # TODO: Perhaps use clipPath to simulate this.
         if stroke.line_width != 1.0:
             svg_utils.set_attribute(node, "stroke-width", stroke.line_width)
@@ -210,7 +222,12 @@ class PaintConverter(ConverterProtocol):
             color = color_utils.descriptor2hex(content[Klass.Color])
             svg_utils.set_attribute(node, "stroke", color)
         else:
-            logger.debug(f"Unsupported stroke content: {content}")
+            self.report(
+                "stroke-unsupported",
+                "Stroke content is not supported and is omitted.",
+                severity=Severity.WARNING,
+                kind=str(content.classID),
+            )
 
         if not stroke.fill_enabled:
             svg_utils.set_attribute(node, "fill", "none")
@@ -245,17 +262,31 @@ class PaintConverter(ConverterProtocol):
         elif descriptor[Key.Type].enum == Enum.Radial:
             node = self.add_radial_gradient(descriptor[Key.Gradient])
         else:
-            logger.debug("Only linear and radial gradients are supported yet.")
+            self.report(
+                "gradient-unsupported",
+                "Only linear and radial gradients are supported; the gradient "
+                "is omitted.",
+                severity=Severity.WARNING,
+                reason="type",
+            )
             return None
         if node is None:
             return None
         self.set_gradient_attributes(layer, descriptor, node)
         return node
 
+    def _report_noise_gradient(self) -> None:
+        self.report(
+            "gradient-unsupported",
+            "Noise gradients are not supported; the gradient is omitted.",
+            severity=Severity.WARNING,
+            reason="noise",
+        )
+
     def add_linear_gradient(self, gradient: Descriptor) -> ET.Element | None:
         """Add linear gradient definition to the SVG document."""
         if is_noise_gradient(gradient):
-            logger.debug("Noise gradient is not supported; skipping gradient")
+            self._report_noise_gradient()
             return None
         node = self.create_node("linearGradient", id=self.auto_id("gradient"))
         self.set_gradient_stops(gradient, node)
@@ -264,7 +295,7 @@ class PaintConverter(ConverterProtocol):
     def add_radial_gradient(self, gradient: Descriptor) -> ET.Element | None:
         """Add radial gradient definition to the SVG document."""
         if is_noise_gradient(gradient):
-            logger.debug("Noise gradient is not supported; skipping gradient")
+            self._report_noise_gradient()
             return None
         node = self.create_node("radialGradient", id=self.auto_id("gradient"))
         self.set_gradient_stops(gradient, node)
@@ -291,7 +322,11 @@ class PaintConverter(ConverterProtocol):
         if any(stop[Key.Midpoint] != 50 for stop in gradient[Key.Colors]) or any(
             stop[Key.Midpoint] != 50 for stop in gradient[Key.Transparency]
         ):
-            logger.debug("Gradient midpoint is not supported.")
+            self.report(
+                "gradient-approximated",
+                "Gradient stop midpoints are ignored.",
+                reason="midpoint",
+            )
 
         return node
 
@@ -381,17 +416,34 @@ class PaintConverter(ConverterProtocol):
             )
 
         if b"gradientsInterpolationMethod" in setting:
-            method = setting[b"gradientsInterpolationMethod"]
-            if method.enum == Enum.Perceptual:
-                logger.debug("Perceptual gradient interpolation is not accurate.")
-            elif method.enum == Enum.Linear:
-                logger.debug("Linear gradient interpolation is not accurate.")
-            elif method.enum == b"GIMs":  # Stripes
-                logger.debug("Stripes gradient interpolation is not supported yet.")
-            elif method.enum == b"Gcls":  # Classic
-                pass  # Default is classic
-            elif method.enum == Key.Smooth:  # Smooth
-                logger.debug("Smooth gradient interpolation is not accurate.")
+            self.report_gradient_interpolation(setting[b"gradientsInterpolationMethod"])
+
+    def report_gradient_interpolation(self, method: Any) -> None:
+        """Report a gradient interpolation method that SVG cannot reproduce."""
+        if method.enum == Enum.Perceptual:
+            name, approximated = "perceptual", True
+        elif method.enum == Enum.Linear:
+            name, approximated = "linear", True
+        elif method.enum == b"GIMs":
+            name, approximated = "stripes", False
+        elif method.enum == Key.Smooth:
+            name, approximated = "smooth", True
+        else:
+            return  # Classic is the SVG default.
+        if approximated:
+            self.report(
+                "gradient-approximated",
+                f"{name.capitalize()} gradient interpolation is approximated "
+                "with classic stops.",
+                reason=f"{name}-interpolation",
+            )
+        else:
+            self.report(
+                "gradient-unsupported",
+                "Stripes gradient interpolation is rendered with classic stops.",
+                severity=Severity.WARNING,
+                reason="stripes-interpolation",
+            )
 
     def add_pattern(self, psdimage: PSDImage, descriptor: Descriptor) -> ET.Element:
         """Add pattern definition to the SVG document."""

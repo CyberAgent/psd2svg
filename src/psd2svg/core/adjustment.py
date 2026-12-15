@@ -40,6 +40,7 @@ from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.constants import BLEND_MODE
 from psd2svg.core.layer import get_svg_blend_mode
+from psd2svg.diagnostics import Severity
 
 logger = logging.getLogger(__name__)
 
@@ -445,10 +446,12 @@ class AdjustmentConverter(ConverterProtocol):
 
         # Warn about preserve luminosity limitation
         if preserve_luminosity:
-            logger.debug(
-                f"ColorBalance adjustment '{layer.name}': "
-                "Preserve Luminosity is not fully supported in SVG. "
-                "Results may differ from Photoshop."
+            self.report(
+                "adjustment-approximated",
+                "Preserve Luminosity is not fully supported; results may differ "
+                "from Photoshop.",
+                adjustment="color-balance",
+                reason="preserve-luminosity",
             )
 
         # Warn about extreme adjustments with reduced accuracy
@@ -458,12 +461,13 @@ class AdjustmentConverter(ConverterProtocol):
             max(abs(v) for v in highlights),
         )
         if max_abs_value >= 80:
-            logger.info(
-                f"ColorBalance adjustment '{layer.name}': "
-                f"Extreme adjustment values (max |{max_abs_value}|) detected. "
-                "Accuracy may be reduced (65-85%) due to SVG's per-channel "
-                "luminance approximation. For critical color accuracy, flatten "
-                "this adjustment in Photoshop before conversion."
+            self.report(
+                "adjustment-approximated",
+                "Extreme values reduce accuracy because SVG approximates the "
+                "adjustment per channel.",
+                adjustment="color-balance",
+                reason="extreme-values",
+                max_value=max_abs_value,
             )
 
         # Generate lookup tables
@@ -495,12 +499,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not supported. Photoshop's per-hue-range weighting has no SVG
         filter equivalent, so the layer is omitted from the output.
         """
-        logger.debug(
-            f"Black and White adjustment layer is not supported and is omitted "
-            f"from the output: '{layer.name}' ({layer.kind}). Photoshop weights "
-            f"each pixel by which of six color ranges its hue falls into, which "
-            f"SVG filter primitives cannot classify. Flatten the adjustment in "
-            f"Photoshop before conversion."
+        self.report(
+            "adjustment-unsupported",
+            "Black and White adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="black-white",
         )
         return None
 
@@ -512,10 +515,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not yet implemented, tracked by issue #369. The layer is omitted
         from the output.
         """
-        logger.debug(
-            f"Channel Mixer adjustment layer is not yet implemented and is "
-            f"omitted from the output: '{layer.name}' ({layer.kind}). "
-            f"See https://github.com/CyberAgent/psd2svg/issues/369."
+        self.report(
+            "adjustment-unsupported",
+            "Channel Mixer adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="channel-mixer",
         )
         return None
 
@@ -527,11 +531,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not supported. A 3D LUT has no SVG filter primitive and psd-tools
         does not expose the data, so the layer is omitted from the output.
         """
-        logger.debug(
-            f"Color Lookup adjustment layer is not supported and is omitted "
-            f"from the output: '{layer.name}' ({layer.kind}). A 3D LUT has no "
-            f"SVG filter primitive, and psd-tools does not expose the lookup "
-            f"data. Flatten the adjustment in Photoshop before conversion."
+        self.report(
+            "adjustment-unsupported",
+            "Color Lookup adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="color-lookup",
         )
         return None
 
@@ -612,10 +616,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not yet implemented, tracked by issue #368. The layer is omitted
         from the output.
         """
-        logger.debug(
-            f"Gradient Map adjustment layer is not yet implemented and is "
-            f"omitted from the output: '{layer.name}' ({layer.kind}). "
-            f"See https://github.com/CyberAgent/psd2svg/issues/368."
+        self.report(
+            "adjustment-unsupported",
+            "Gradient Map adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="gradient-map",
         )
         return None
 
@@ -696,10 +701,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not yet implemented, tracked by issue #370. The layer is omitted
         from the output.
         """
-        logger.debug(
-            f"Photo Filter adjustment layer is not yet implemented and is "
-            f"omitted from the output: '{layer.name}' ({layer.kind}). "
-            f"See https://github.com/CyberAgent/psd2svg/issues/370."
+        self.report(
+            "adjustment-unsupported",
+            "Photo Filter adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="photo-filter",
         )
         return None
 
@@ -711,12 +717,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not supported. Photoshop's per-hue-range adjustment has no SVG
         filter equivalent, so the layer is omitted from the output.
         """
-        logger.debug(
-            f"Selective Color adjustment layer is not supported and is omitted "
-            f"from the output: '{layer.name}' ({layer.kind}). Photoshop adjusts "
-            f"each pixel by which color range its hue falls into, which SVG "
-            f"filter primitives cannot classify. Flatten the adjustment in "
-            f"Photoshop before conversion."
+        self.report(
+            "adjustment-unsupported",
+            "Selective Color adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="selective-color",
         )
         return None
 
@@ -728,12 +733,11 @@ class AdjustmentConverter(ConverterProtocol):
         Note: Not supported. The adjustment is nonlinear in each pixel's
         existing saturation, so the layer is omitted from the output.
         """
-        logger.debug(
-            f"Vibrance adjustment layer is not supported and is omitted from "
-            f"the output: '{layer.name}' ({layer.kind}). The adjustment is "
-            f"nonlinear in each pixel's existing saturation, which is not a "
-            f"per-channel quantity SVG filters can compute. Flatten the "
-            f"adjustment in Photoshop before conversion."
+        self.report(
+            "adjustment-unsupported",
+            "Vibrance adjustment layers are not supported and are omitted.",
+            severity=Severity.WARNING,
+            adjustment="vibrance",
         )
         return None
 
@@ -1423,8 +1427,10 @@ class AdjustmentConverter(ConverterProtocol):
         # NOTE: Find the appropriate container in the clipping context,
         # as the parent is mask or clipPath.
         if self.current.tag == "clipPath" or self.current.tag == "mask":
-            logger.debug(
-                "Wrapping backdrop inside clipping/mask context is not supported yet."
+            self.report(
+                "adjustment-backdrop-unsupported",
+                "An adjustment inside a clipping or mask context may not apply "
+                "to its backdrop.",
             )
         siblings = list(self.current)
         if not siblings:

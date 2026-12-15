@@ -1,7 +1,5 @@
 """Tests for layer effect conversion."""
 
-import logging
-
 import pytest
 from psd_tools import PSDImage
 from psd_tools.api.effects import GradientOverlay, Stroke
@@ -21,9 +19,7 @@ def _build(psd_file: str) -> tuple[PSDImage, Converter]:
     return psdimage, converter
 
 
-def test_noise_gradient_overlay_is_skipped(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_noise_gradient_overlay_is_skipped() -> None:
     """A noise gradient has no color or transparency stops."""
     psdimage = PSDImage.open(get_fixture("effects/noise-gradient-overlay.psd"))
     layer = next(layer for layer in psdimage.descendants() if layer.effects)
@@ -34,10 +30,12 @@ def test_noise_gradient_overlay_is_skipped(
     assert Key.Colors not in gradient
     assert Key.Transparency not in gradient
 
-    with caplog.at_level(logging.DEBUG, logger="psd2svg"):
-        document = SVGDocument.from_psd(psdimage)
+    document = SVGDocument.from_psd(psdimage)
 
-    assert "Noise gradient is not supported; skipping gradient" in caplog.text
+    assert any(
+        d.code == "gradient-unsupported" and d.detail["reason"] == "noise"
+        for d in document.diagnostics
+    )
     assert not any(
         node.get("class") == "gradient-overlay-effect" for node in document.svg.iter()
     )
@@ -47,9 +45,7 @@ def test_noise_gradient_overlay_is_skipped(
 @pytest.mark.parametrize(
     "fixture", ["stroke-1-vector-gradient.psd", "stroke-1-raster-gradient.psd"]
 )
-def test_noise_gradient_stroke_is_skipped(
-    fixture: str, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_noise_gradient_stroke_is_skipped(fixture: str) -> None:
     noise_psd = PSDImage.open(get_fixture("effects/noise-gradient-overlay.psd"))
     noise_layer = next(layer for layer in noise_psd.descendants() if layer.effects)
     noise_effect = next(iter(noise_layer.effects.find("gradientoverlay")))
@@ -61,10 +57,12 @@ def test_noise_gradient_stroke_is_skipped(
     assert isinstance(effect, Stroke)
     effect.descriptor[Key.Gradient] = noise_effect.gradient
 
-    with caplog.at_level(logging.DEBUG, logger="psd2svg"):
-        document = SVGDocument.from_psd(psdimage)
+    document = SVGDocument.from_psd(psdimage)
 
-    assert "Noise gradient stroke is not supported; skipping effect" in caplog.text
+    assert any(
+        d.code == "effect-unsupported" and d.detail["effect"] == "stroke"
+        for d in document.diagnostics
+    )
     assert not any(node.get("class") == "stroke-effect" for node in document.svg.iter())
 
 

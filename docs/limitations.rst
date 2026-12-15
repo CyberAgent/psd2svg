@@ -719,6 +719,42 @@ resolves fonts.
    * - ``text-upright-renderer-dependent``
      - note
      - Upright glyphs in vertical text use ``text-orientation``, which only Chromium supports in SVG.
+   * - ``adjustment-unsupported``
+     - warning
+     - An adjustment layer has no SVG equivalent and is omitted (``adjustment``).
+   * - ``adjustment-approximated``
+     - note
+     - An adjustment is approximated and can differ from Photoshop (``adjustment``, ``reason``).
+   * - ``adjustment-backdrop-unsupported``
+     - note
+     - An adjustment inside a clipping or mask context may not apply to its backdrop.
+   * - ``gradient-unsupported``
+     - warning
+     - A noise gradient, stripes interpolation, or a gradient type other than linear or radial is not supported (``reason``).
+   * - ``gradient-approximated``
+     - note
+     - Stop midpoints are ignored, or perceptual, linear or smooth interpolation is rendered with classic stops (``reason``).
+   * - ``fill-unsupported``
+     - warning
+     - Fill content of an unknown kind is omitted (``kind``).
+   * - ``stroke-unsupported``
+     - warning
+     - Stroke content of an unknown kind is omitted (``kind``).
+   * - ``stroke-alignment-unsupported``
+     - note
+     - Inner and outer strokes, as a vector stroke or a stroke effect, are rendered centered (``alignment``).
+   * - ``effect-unsupported``
+     - warning
+     - A layer effect is omitted: satin, bevel and emboss, noise gradient stroke, or gradient overlay and stroke of a type other than linear or radial (``effect``).
+   * - ``effect-approximated``
+     - note
+     - A layer effect is approximated, such as non-softer or gradient inner glow, or a gradient stroke falling back to a solid color (``effect``).
+   * - ``shape-fill-rule-unsupported``
+     - note
+     - The inverted initial fill rule of a vector mask is ignored.
+   * - ``blend-mode-renderer-dependent``
+     - note
+     - Mix-blend-mode on a transformed shape with clip-path or mask may not render correctly.
    * - ``font-missing``
      - warning
      - A font was not found on this system; the SVG keeps the PostScript name (``font``).

@@ -13,10 +13,11 @@ from psd_tools.constants import Tag
 from psd_tools.psd import descriptor
 from psd_tools.psd.descriptor import UnitFloat
 from psd_tools.psd.tagged_blocks import ListElement, TaggedBlocks
-from psd_tools.terminology import Key, Unit
+from psd_tools.terminology import Enum, Key, Unit
 
 from psd2svg.core.converter import Converter
 from psd2svg.core.paint import PaintConverter, get_dash_offset_in_pixels
+from psd2svg.diagnostics import Severity
 from tests.conftest import get_fixture
 
 
@@ -113,9 +114,7 @@ def test_grayscale_solid_fill_colors() -> None:
         ("paint/radial-gradient-1.psd", Tag.VECTOR_STROKE_CONTENT_DATA),
     ],
 )
-def test_noise_gradient_fill_is_skipped(
-    fixture: str, tag: Tag, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_noise_gradient_fill_is_skipped(fixture: str, tag: Tag) -> None:
     noise_psd = PSDImage.open(get_fixture("effects/noise-gradient-overlay.psd"))
     noise_layer = next(layer for layer in noise_psd.descendants() if layer.effects)
     noise_effect = next(iter(noise_layer.effects.find("gradientoverlay")))
@@ -128,13 +127,28 @@ def test_noise_gradient_fill_is_skipped(
     setting = layer.tagged_blocks.get_data(tag)
     setting[Key.Gradient] = noise_effect.gradient
 
-    with caplog.at_level(logging.DEBUG, logger="psd2svg.core.paint"):
-        converter = Converter(psdimage)
-        converter.build()
+    converter = Converter(psdimage)
+    converter.build()
 
-    assert "Noise gradient is not supported; skipping gradient" in caplog.text
+    assert any(
+        d.code == "gradient-unsupported" and d.detail["reason"] == "noise"
+        for d in converter.diagnostics.items
+    )
     assert not any(node.tag.endswith("Gradient") for node in converter.svg.iter())
     assert any(node.get("fill") == "none" for node in converter.svg.iter())
+
+
+def test_stripes_interpolation_is_reported_as_warning() -> None:
+    psdimage = PSDImage.open(get_fixture("paint/linear-gradient-3-interp-stripes.psd"))
+    converter = Converter(psdimage)
+    converter.build()
+
+    assert any(
+        d.code == "gradient-unsupported"
+        and d.detail["reason"] == "stripes-interpolation"
+        and d.severity == Severity.WARNING
+        for d in converter.diagnostics.items
+    )
 
 
 def test_dashed_stroke_is_converted() -> None:
@@ -241,3 +255,23 @@ def test_stroked_shape_with_scaling_transform_is_a_path() -> None:
     assert len(stroked) == 1
     assert "transform" not in stroked[0].attrib
     assert stroked[0].attrib["stroke-width"] == "6"
+
+
+def test_unsupported_vector_fill_is_omitted() -> None:
+    psdimage = PSDImage.open(get_fixture("paint/linear-gradient-1.psd"))
+    layer = next(
+        layer
+        for layer in psdimage.descendants()
+        if Tag.VECTOR_STROKE_CONTENT_DATA in layer.tagged_blocks
+    )
+    content = layer.tagged_blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA)
+    for key in (Key.Color, Key.Gradient, Enum.Pattern):
+        content.pop(key, None)
+
+    converter = Converter(psdimage)
+    converter.build()
+
+    assert any(d.code == "fill-unsupported" for d in converter.diagnostics.items)
+    assert not any(n.get("fill") == "black" for n in converter.svg.iter())
+    shape = next(n for n in converter.svg.iter() if n.tag in ("path", "rect"))
+    assert shape.get("fill") == "none"
