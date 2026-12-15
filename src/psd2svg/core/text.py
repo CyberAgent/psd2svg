@@ -541,20 +541,27 @@ def _align_paragraph(
     """Align paragraph starts using the browser's own line and font metrics."""
     styles["flex"] = "none"
     styles.pop("margin-block-start", None)
-    if spacing:
+    if spacing > 0:
         styles["padding-block-start"] = svg_utils.num2str_with_unit(spacing)
-    if not _renders_content(paragraph):
-        return
-    if paragraph.style.leading_type == 1:
-        # Move half the extra line height from the start to the end.
-        # The two margins cancel, so a wrapped paragraph keeps its height.
-        styles["margin-block-start"] = "calc((1em - 1lh) / 2)"
-        styles["margin-block-end"] = "calc((1lh - 1em) / 2)"
-    else:
-        # Trim to cap and baseline, restoring one leading across the break.
-        styles["text-box"] = "var(--psd2svg-trim, normal)"
-        if not first:
-            styles["margin-block-start"] = "var(--psd2svg-gap, 0px)"
+    if _renders_content(paragraph):
+        if paragraph.style.leading_type == 1:
+            # Move half the extra line height from the start to the end.
+            # The two margins cancel, so a wrapped paragraph keeps its height.
+            styles["margin-block-start"] = "calc((1em - 1lh) / 2)"
+            styles["margin-block-end"] = "calc((1lh - 1em) / 2)"
+        else:
+            # Trim to cap and baseline, restoring one leading across the break.
+            styles["text-box"] = "var(--psd2svg-trim, normal)"
+            if not first:
+                styles["margin-block-start"] = "var(--psd2svg-gap, 0px)"
+
+    # CSS rejects negative padding. Keep the gap even on empty paragraphs.
+    if spacing < 0:
+        correction = styles.get("margin-block-start")
+        gap = svg_utils.num2str_with_unit(-spacing)
+        styles["margin-block-start"] = (
+            f"calc({correction} - {gap})" if correction else f"-{gap}"
+        )
 
 
 def _half_leading_compensation(paragraph: Paragraph, leading: float) -> float:
@@ -2288,8 +2295,6 @@ class TextConverter(ConverterProtocol):
             first_paragraph: Whether this is the first paragraph of the layer,
                 which alone carries the half-leading compensation.
             spacing: Block-axis gap from the previous paragraph.
-            lines: Saved visible lines, or None for browser wrapping.
-            adjust_leading: Apply font-relative spacing across size changes.
 
         Returns:
             Dictionary of CSS property names to values.

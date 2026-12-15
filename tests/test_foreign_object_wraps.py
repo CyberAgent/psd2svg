@@ -128,6 +128,27 @@ def test_baseline_leading_keeps_paragraph_gap() -> None:
     assert "margin-block-start: var(--psd2svg-gap, 0px)" in second.attrib["style"]
 
 
+@pytest.mark.parametrize(
+    "fixture, correction",
+    [
+        ("box-wrap-Times-Roman-16-32", "calc((1em - 1lh) / 2)"),
+        ("box-space-Times-Roman-32-16", "var(--psd2svg-gap, 0px)"),
+    ],
+)
+def test_negative_spacing_preserves_leading_correction(
+    fixture: str, correction: str
+) -> None:
+    psd = _open(fixture)
+    layer = next(node for node in psd.descendants() if isinstance(node, TypeLayer))
+    runs = layer.engine_dict["ParagraphRun"]["RunArray"]
+    runs[0]["ParagraphSheet"]["Properties"]["SpaceAfter"] = Integer(4)
+    runs[1]["ParagraphSheet"]["Properties"]["SpaceBefore"] = Integer(-14)
+    _, second = _wrapped(psd).svg.findall(".//{*}p")
+    style = second.attrib["style"]
+    assert "padding-block-start" not in style
+    assert f"margin-block-start: calc({correction} - 10px)" in style
+
+
 def test_vertical_paragraphs_use_logical_margins() -> None:
     doc = _wrapped(_open("box-vertical-HiraKakuProN-W3-16-32"))
     div = doc.svg.find(".//{*}div")
