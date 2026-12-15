@@ -201,3 +201,19 @@ def test_cli_report_stdout_survives_legacy_encoding(
     _run(monkeypatch, tmp_path, "--report", report_format)
     stdout.flush()
     assert buffer.getvalue()
+
+
+def test_cli_emit_diagnostics_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_convert(*args: object, **kwargs: object) -> _FakeDocument:
+        seen.update(kwargs)
+        return _FakeDocument([])
+
+    monkeypatch.setattr("psd2svg.__main__.convert", fake_convert)
+    _run(monkeypatch, tmp_path, "--emit-diagnostics")
+    assert seen["emit_diagnostics"] is True
+    _run(monkeypatch, tmp_path)
+    assert seen["emit_diagnostics"] is False

@@ -61,6 +61,11 @@ def parse_args() -> tuple[argparse.Namespace, argparse.ArgumentParser]:
         help="Enable insertion of class attributes on SVG elements for debugging.",
     )
     parser.add_argument(
+        "--emit-diagnostics",
+        action="store_true",
+        help="Set data-psd2svg-diagnostics on SVG elements with diagnostics.",
+    )
+    parser.add_argument(
         "--include-hidden-layers",
         action="store_true",
         help="Include layers hidden in Photoshop in the SVG output.",
@@ -328,6 +333,7 @@ def main() -> None:
         enable_live_shapes=args.enable_live_shapes,
         enable_title=args.enable_title,
         enable_class=args.enable_class,
+        emit_diagnostics=args.emit_diagnostics,
         include_hidden_layers=args.include_hidden_layers,
         crop_layers_to_canvas=args.crop_layers_to_canvas,
         image_format=args.image_format,

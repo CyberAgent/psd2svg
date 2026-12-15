@@ -97,7 +97,10 @@ class LayerConverter(ConverterProtocol):
         if isinstance(layer, layers.ShapeLayer) and not is_vector_shape(layer):
             layer_fn = self.add_pixel
         with self.layer_context(layer):
-            return layer_fn(layer, depth=depth, **attrib)
+            node = layer_fn(layer, depth=depth, **attrib)
+        if node is not None:
+            self.record_layer_node(layer, node)
+        return node
 
     def add_artboard(
         self, layer: layers.Artboard, depth: int = 0, **attrib: str

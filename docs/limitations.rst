@@ -691,6 +691,10 @@ Diagnostic Codes
 path; font codes concern the document and are added when ``tostring()`` or ``save()``
 resolves fonts.
 
+``emit_diagnostics=True`` (CLI: ``--emit-diagnostics``) also sets
+``data-psd2svg-diagnostics="code1 code2"`` on each layer's SVG element; it is off by
+default, so the output is unchanged.
+
 .. list-table::
    :header-rows: 1
    :widths: 30 10 60
