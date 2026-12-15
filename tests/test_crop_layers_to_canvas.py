@@ -78,7 +78,7 @@ class TestCropLayersToCanvasOption:
 
     def test_cli_crop_layers_to_canvas(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Pass --crop-layers-to-canvas from the CLI to convert()."""
-        mock_convert = Mock()
+        mock_convert = Mock(return_value=Mock(diagnostics=[]))
         monkeypatch.setattr(cli, "convert", mock_convert)
         monkeypatch.setattr(
             sys,

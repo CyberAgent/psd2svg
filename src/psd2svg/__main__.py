@@ -1,7 +1,12 @@
 import argparse
+import json
 import logging
+import math
+import sys
+from collections.abc import Sequence
+from typing import Any
 
-from psd2svg import convert
+from psd2svg import Diagnostic, Severity, convert
 from psd2svg.core.typesetting import TextWrappingMode
 from psd2svg.resource_limits import ResourceLimits
 
@@ -134,6 +139,22 @@ def parse_args() -> tuple[argparse.Namespace, argparse.ArgumentParser]:
         default=None,
         help="Logging level; overrides -v and -q. Default WARNING",
     )
+    parser.add_argument(
+        "--report",
+        metavar="FORMAT",
+        choices=["text", "json"],
+        default=None,
+        help=(
+            "Write every conversion diagnostic in this format (text, json) "
+            "instead of the one-line summary."
+        ),
+    )
+    parser.add_argument(
+        "--report-file",
+        metavar="PATH",
+        default=None,
+        help="Where --report writes; '-' is stdout. Requires --report. Default: -",
+    )
     # Resource limit arguments
     parser.add_argument(
         "--max-file-size",
@@ -214,10 +235,69 @@ def resolve_log_level(args: argparse.Namespace) -> int:
     return logging.WARNING
 
 
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def format_summary(output: str, diagnostics: Sequence[Diagnostic]) -> str:
+    """One-line count of notes and warnings, or an empty string if none."""
+    warnings = sum(d.severity == Severity.WARNING for d in diagnostics)
+    notes = len(diagnostics) - warnings
+    counts = [
+        _plural(count, noun)
+        for count, noun in ((notes, "note"), (warnings, "warning"))
+        if count
+    ]
+    if not counts:
+        return ""
+    return f"{output}: {', '.join(counts)} (use --report for details)"
+
+
+def _json_safe(value: Any) -> Any:
+    """Replace non-finite floats, which are not valid JSON, with ``None``."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+def format_report(diagnostics: Sequence[Diagnostic], report_format: str) -> str:
+    """Render the full diagnostic list as ``text`` or ``json``."""
+    if report_format == "json":
+        return json.dumps(
+            [
+                {
+                    "code": d.code,
+                    "severity": d.severity.name.lower(),
+                    "message": d.message,
+                    "layer": d.layer,
+                    "layer_path": None if d.layer_path is None else list(d.layer_path),
+                    "detail": _json_safe(dict(d.detail)),
+                }
+                for d in diagnostics
+            ],
+            indent=2,
+            allow_nan=False,
+        )
+    lines = []
+    for d in diagnostics:
+        where = ""
+        if d.layer_path is not None:
+            where = f" [layer {'/'.join(map(str, d.layer_path))} '{d.layer}']"
+        lines.append(f"{d.severity.name.lower()} {d.code}{where}: {d.message}")
+    return "\n".join(lines)
+
+
 def main() -> None:
     """Main function to convert PSD to SVG or raster image."""
     args, parser = parse_args()
     logging.basicConfig(level=resolve_log_level(args))
+
+    if args.report_file is not None and args.report is None:
+        parser.error("--report-file requires --report")
 
     # Create ResourceLimits from CLI args with proper precedence
     try:
@@ -240,7 +320,7 @@ def main() -> None:
     }
     text_wrapping_mode = text_wrapping_mode_map[args.text_wrapping_mode]
 
-    convert(
+    document = convert(
         args.input,
         args.output,
         image_prefix=args.image_prefix,
@@ -257,6 +337,21 @@ def main() -> None:
         text_wrapping_mode=text_wrapping_mode,
         resource_limits=resource_limits,
     )
+
+    if args.report is not None:
+        report = format_report(document.diagnostics, args.report)
+        text = report + "\n" if report else ""
+        report_file = args.report_file or "-"
+        if report_file == "-":
+            encoding = sys.stdout.encoding or "utf-8"
+            sys.stdout.write(text.encode(encoding, "backslashreplace").decode(encoding))
+        else:
+            with open(report_file, "w", encoding="utf-8") as f:
+                f.write(text)
+    elif not args.quiet:
+        summary = format_summary(args.output, document.diagnostics)
+        if summary:
+            print(summary, file=sys.stderr)
 
 
 if __name__ == "__main__":

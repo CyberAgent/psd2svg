@@ -1139,7 +1139,7 @@ def convert(
     resource_limits: ResourceLimits | None = None,
     include_hidden_layers: bool = False,
     crop_layers_to_canvas: bool = False,
-) -> None:
+) -> SVGDocument:
     """Convenience method to convert a PSD file to an SVG file.
 
     Args:
@@ -1208,6 +1208,9 @@ def convert(
             3 minute timeout, 100 layer depth, 16K image dimension). Use
             ResourceLimits.unlimited() to disable all limits for trusted input.
 
+    Returns:
+        The converted document, whose ``diagnostics`` are complete after saving.
+
     Raises:
         ValueError: If file size, layer depth, or image dimensions exceed limits.
         TimeoutError: If conversion exceeds timeout limit.
@@ -1253,3 +1256,4 @@ def convert(
         embed_fonts=embed_fonts,
         font_format=font_format,
     )
+    return document
