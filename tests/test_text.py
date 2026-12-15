@@ -5975,3 +5975,18 @@ def test_foreignobject_auto_leading_across_empty_paragraph(
     assert first["line-height"] == blank["line-height"] == "28px"
     assert blank["block-size"] == "1lh"
     assert last["line-height"] == "56px"
+
+
+@requires_playwright
+def test_equal_size_saved_wraps_keep_empty_paragraph() -> None:
+    """An empty paragraph between wrapped paragraphs adds one full leading."""
+    psd = PSDImage.open(get_fixture("texts/box-wrapped-blank.psd"))
+    doc = SVGDocument.from_psd(psd, text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT)
+    renderer = PlaywrightRasterizer()
+    try:
+        actual = _ink_row_tops(doc.rasterize(rasterizer=renderer))
+    finally:
+        renderer.close()
+    expected = _ink_row_tops(psd.composite())
+    assert np.diff(expected).tolist() == [32, 64, 32]
+    assert np.diff(actual) == pytest.approx(np.diff(expected), abs=1)

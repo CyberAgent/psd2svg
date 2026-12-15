@@ -497,6 +497,15 @@ def _renders_content(paragraph: Paragraph) -> bool:
     return any(span.text.strip("\r") for span in paragraph.spans)
 
 
+def _is_justified(paragraph: Paragraph) -> bool:
+    return paragraph.justification in (
+        Justification.JUSTIFY_LAST_LEFT,
+        Justification.JUSTIFY_LAST_RIGHT,
+        Justification.JUSTIFY_LAST_CENTER,
+        Justification.JUSTIFY_ALL,
+    )
+
+
 def _needs_paragraph_alignment(paragraphs: list[Paragraph]) -> bool:
     """Only change line boxes for size changes between uniform paragraphs."""
     if len(paragraphs) < 2:
@@ -535,17 +544,17 @@ def _align_paragraph(
     if spacing:
         styles["padding-block-start"] = svg_utils.num2str_with_unit(spacing)
     if not _renders_content(paragraph):
-        styles["block-size"] = "1lh"
-    elif paragraph.style.leading_type == 1:
+        return
+    if paragraph.style.leading_type == 1:
         # Move half the extra line height from the start to the end.
         # The two margins cancel, so a wrapped paragraph keeps its height.
         styles["margin-block-start"] = "calc((1em - 1lh) / 2)"
         styles["margin-block-end"] = "calc((1lh - 1em) / 2)"
     else:
         # Trim to cap and baseline, restoring one leading across the break.
-        styles["text-box"] = "trim-both cap alphabetic"
+        styles["text-box"] = "var(--psd2svg-trim, normal)"
         if not first:
-            styles["margin-block-start"] = "calc(1lh - 1cap)"
+            styles["margin-block-start"] = "var(--psd2svg-gap, 0px)"
 
 
 def _half_leading_compensation(paragraph: Paragraph, leading: float) -> float:
@@ -586,8 +595,8 @@ def _minimum_block_extent(paragraphs: list[Paragraph]) -> float | None:
             _paragraph_spacing(previous, paragraph) if previous is not None else 0.0
         )
         if not _renders_content(paragraph):
-            # No line box, so no height - but the margin is still emitted, and
-            # a negative one pulls the paragraphs around it together.
+            # Keep this a conservative lower bound. A trailing CR can be
+            # the story terminator. Negative margins still reduce the extent.
             extent += min(spacing, 0.0)
             previous = paragraph
             continue
@@ -1375,7 +1384,22 @@ class TextConverter(ConverterProtocol):
         wraps = saved_wraps(self.psd, layer, text_setting, paragraphs)
         if wraps:
             paragraphs = paragraphs[: len(wraps)]
-        else:
+            # Clip the source too: a justified final paragraph still reflows
+            # from its original spans, including spaces between saved lines.
+            end = wraps[-1][-1].spans[-1].end
+            last = paragraphs[-1]
+            if _is_justified(last) and end < last.spans[-1].end:
+                paragraphs[-1] = replace(
+                    last,
+                    spans=[
+                        replace(span, end=end, text=span.text[: end - span.start])
+                        if span.end > end
+                        else span
+                        for span in last
+                        if span.start < end
+                    ],
+                )
+        if not wraps or any(_is_justified(p) for p in paragraphs):
             self.report(
                 "text-wrapping-renderer-dependent",
                 "Bounding box text is wrapped by the renderer, so line breaks "
@@ -1412,8 +1436,25 @@ class TextConverter(ConverterProtocol):
                 text_setting,
                 first_paragraph=index == 0,
                 spacing=spacing,
-                lines=wraps[index] if wraps else None,
+                # A forced break makes the preceding line a CSS last line.
+                lines=wraps[index] if wraps and not _is_justified(paragraph) else None,
                 adjust_leading=adjust_leading,
+            )
+
+        if adjust_leading and any(p.style.leading_type == 0 for p in paragraphs):
+            # Keep trimming and its compensating margin together. Firefox can
+            # resolve the margin even when it cannot trim the line box.
+            div.set("data-psd2svg-baseline", "")
+            svg_utils.create_xhtml_node(
+                "style",
+                parent=div,
+                text=(
+                    "@supports (text-box: trim-both cap alphabetic) and "
+                    "(margin-block-start: calc(1lh - 1cap)) { "
+                    "[data-psd2svg-baseline] { "
+                    "--psd2svg-trim: trim-both cap alphabetic; "
+                    "--psd2svg-gap: calc(1lh - 1cap); } }"
+                ),
             )
 
         if layer_scale is not None:
@@ -2133,6 +2174,9 @@ class TextConverter(ConverterProtocol):
 
         if adjust_leading:
             _align_paragraph(p_styles, paragraph, first_paragraph, spacing)
+        if not _renders_content(paragraph):
+            # An empty span contributes no line box, even at the same font size.
+            p_styles["block-size"] = "1lh"
         if lines:
             p_styles["white-space"] = "pre"
         elif any(_needs_whitespace_preservation(span.text) for span in paragraph):
@@ -2289,9 +2333,7 @@ class TextConverter(ConverterProtocol):
         # each paragraph takes more than its line-height and they drift apart
         # (issue #421). Matched to the span that sets the line box, the strut
         # covers that span's inline box and the line box comes out at the
-        # leading. A paragraph with no text is not held open at all: its span
-        # becomes an empty inline-block, which measures 0x0 and generates no
-        # line box, so the <p> collapses to nothing whatever font it names.
+        # leading. Empty paragraphs reserve one line explicitly.
         strut = self._line_box_span(paragraph, text_setting)
         if strut is not None:
             postscript_name = text_setting.get_postscript_name(strut.style.font)

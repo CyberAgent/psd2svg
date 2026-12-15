@@ -19,7 +19,7 @@ from psd2svg.core.typesetting import (
 def saved_wraps(
     psd: PSDImage, layer: TypeLayer, setting: TypeSetting, paragraphs: list[Paragraph]
 ) -> list[list[Paragraph]]:
-    """Group visible lines by paragraph when Photoshop saved automatic breaks.
+    """Group visible lines by paragraph for saved wraps or overset text.
 
     Txt2 is optional. Its numeric keys are inferred from Photoshop files, so
     reject an unfamiliar or inconsistent layout as a whole before rendering.
@@ -82,8 +82,14 @@ def _split_lines(
             # Older versions store the start at 20, newer ones at 16.
             if segment["99"] != "S" or int(segment.get("16", segment.get("20"))) != end:
                 return []
-            length = int(segment["15"]["0"])
-            if length <= 0:
+            counts = segment["15"]
+            length = int(counts["0"])
+            # No next start can corroborate the final length. Check the
+            # duplicate source count when present, never the glyph count.
+            source_count = counts.get("7", {}).get("1")
+            if length <= 0 or (
+                source_count is not None and int(source_count) != length
+            ):
                 return []
             end += length
         paragraph = paragraphs[para_index]
@@ -119,4 +125,6 @@ def _split_lines(
             span_index = 0
         start = end
     # Uncomposed trailing text is overset and invisible in Photoshop.
-    return result if wrapped else []
+    # A short box may not fit a second line. A final CR alone is normal.
+    has_overset = bool(text[start:].rstrip("\r"))
+    return result if wrapped or has_overset else []

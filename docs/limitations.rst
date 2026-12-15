@@ -432,11 +432,13 @@ To enable text wrapping:
   text column. Missing or incompatible records, vertical or warped text,
   Shift+Enter, and characters outside the Unicode BMP fall back to browser
   wrapping. When saved wraps are used, only the composed lines are emitted.
-  Text beyond the last visible line is omitted. Font substitution can still
-  change line widths.
+  Text beyond the last visible line is omitted even if only one line fits.
+  Justified paragraphs reflow within the visible text range. Font substitution
+  can still change line widths.
 * When uniform-size paragraphs change size across a break, the converter
   uses logical CSS margins and font-relative units to adjust line spacing.
-  Baseline leading also needs CSS ``text-box`` support. Results can vary with
+  Browsers apply the baseline adjustment only if they support both CSS
+  ``text-box`` and the corresponding margin calculation. Results can vary with
   the renderer and font. Missing ``LeadingType``, mixed sizes within a paragraph,
   scaled characters and Shift+Enter retain the existing line box behavior.
 * With browser wrapping, text can overflow the box. Clipping could hide

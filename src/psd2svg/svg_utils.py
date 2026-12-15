@@ -462,10 +462,12 @@ def _fix_xhtml_namespace_prefixes(svg_string: str) -> str:
     def rewrite_foreign_object(fragment: str) -> str:
         for prefix in prefixes:
             fragment = re.sub(
-                f"<{re.escape(prefix)}:(div|p|span|br)(?=[\\s/>])", r"<\1", fragment
+                f"<{re.escape(prefix)}:(div|p|span|br|style)(?=[\\s/>])",
+                r"<\1",
+                fragment,
             )
             fragment = re.sub(
-                f"</{re.escape(prefix)}:(div|p|span|br)>", r"</\1>", fragment
+                f"</{re.escape(prefix)}:(div|p|span|br|style)>", r"</\1>", fragment
             )
 
         for prefix in prefixes:

@@ -59,7 +59,9 @@ def test_overset_and_discretionary_hyphens() -> None:
     assert (first[4].text or "").startswith("dunt ")
 
 
-@pytest.mark.parametrize("problem", ["missing", "stale", "bad_length", "bad_index"])
+@pytest.mark.parametrize(
+    "problem", ["missing", "stale", "bad_length", "bad_index", "short_final"]
+)
 def test_invalid_layout_preserves_full_text(problem: str) -> None:
     psd = _open("long-paragraphs")
     layer = next(node for node in psd.descendants() if isinstance(node, TypeLayer))
@@ -73,7 +75,10 @@ def test_invalid_layout_preserves_full_text(problem: str) -> None:
         story["0"]["0"].value = "changed"
     else:
         records = story["1"]["2"][0]["6"][0]["6"][0]["6"][0]["6"]
-        records[2]["6"][0]["15"]["0"] = Integer(9999)
+        if problem == "short_final":
+            records[-1]["6"][0]["15"]["0"] = Integer(1)
+        else:
+            records[2]["6"][0]["15"]["0"] = Integer(9999)
     doc = _wrapped(psd)
     assert any(d.code == "text-wrapping-renderer-dependent" for d in doc.diagnostics)
     p = doc.svg.find(".//{*}p")
@@ -114,9 +119,13 @@ def test_adjust_leading_without_saved_lines(sizes: str) -> None:
 def test_baseline_leading_keeps_paragraph_gap() -> None:
     doc = _wrapped(_open("box-space-Times-Roman-32-16"))
     first, second = doc.svg.findall(".//{*}p")
-    assert "text-box: trim-both cap alphabetic" in first.attrib["style"]
+    rule = doc.svg.find(".//{*}div/{*}style")
+    assert rule is not None and rule.text
+    assert "@supports (text-box: trim-both cap alphabetic)" in rule.text
+    assert "and (margin-block-start: calc(1lh - 1cap))" in rule.text
+    assert "text-box: var(--psd2svg-trim, normal)" in first.attrib["style"]
     assert "padding-block-start: 12px" in second.attrib["style"]
-    assert "margin-block-start: calc(1lh - 1cap)" in second.attrib["style"]
+    assert "margin-block-start: var(--psd2svg-gap, 0px)" in second.attrib["style"]
 
 
 def test_vertical_paragraphs_use_logical_margins() -> None:
@@ -126,3 +135,37 @@ def test_vertical_paragraphs_use_logical_margins() -> None:
     assert "writing-mode: vertical-rl" in div.attrib["style"]
     assert "flex-direction: column" in div.attrib["style"]
     assert "margin-block-start: calc((1em - 1lh) / 2)" in div[1].attrib["style"]
+
+
+@pytest.mark.parametrize("justification", [3, 4, 5, 6])
+def test_justify_only_reflows_the_affected_paragraph(justification: int) -> None:
+    psd = _open("box-wrapped-blank")
+    layer = next(node for node in psd.descendants() if isinstance(node, TypeLayer))
+    runs = layer.engine_dict["ParagraphRun"]["RunArray"]
+    runs[0]["ParagraphSheet"]["Properties"]["Justification"] = Integer(justification)
+    doc = _wrapped(psd)
+    first, blank, last = doc.svg.findall(".//{*}p")
+    assert "text-align: justify" in first.attrib["style"]
+    assert not first.findall("{*}br")
+    assert "white-space: pre" not in first.attrib["style"]
+    assert "".join(first.itertext()) == "HHH HHH HHH HHH"
+    assert "block-size: 1lh" in blank.attrib["style"]
+    assert len(last.findall("{*}br")) == 1
+    assert "white-space: pre" in last.attrib["style"]
+    assert any(d.code == "text-wrapping-renderer-dependent" for d in doc.diagnostics)
+
+
+@pytest.mark.parametrize("justified", [False, True])
+def test_single_line_overset(justified: bool) -> None:
+    psd = _open("box-single-line-overset")
+    layer = next(node for node in psd.descendants() if isinstance(node, TypeLayer))
+    assert layer.text.startswith("Visible text hidden")
+    if justified:
+        runs = layer.engine_dict["ParagraphRun"]["RunArray"]
+        runs[0]["ParagraphSheet"]["Properties"]["Justification"] = Integer(3)
+    doc = _wrapped(psd)
+    p = doc.svg.find(".//{*}p")
+    assert p is not None
+    assert not p.findall("{*}br")
+    assert "".join(p.itertext()) == "Visible text"
+    assert ("white-space: pre" in p.attrib["style"]) == (not justified)

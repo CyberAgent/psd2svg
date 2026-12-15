@@ -133,7 +133,8 @@ Controls how bounding box text is rendered. Requires: ``from psd2svg.core.text i
 
 In ``FOREIGN_OBJECT`` mode, a supported horizontal text box with saved
 automatic breaks uses one XHTML ``<p>`` per paragraph and ``<br>`` at each
-saved wrap. The converter reads the source ranges from Photoshop's
+saved wrap. Justified paragraphs keep browser wrapping so that intermediate
+lines remain justified. The converter reads the source ranges from Photoshop's
 document-level ``Txt2`` block. CSS still lays out the text and sets the
 line heights. Editing the SVG does not reflow these fixed lines.
 
