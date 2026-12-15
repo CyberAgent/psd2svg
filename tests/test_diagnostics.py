@@ -213,3 +213,78 @@ def test_preserve_luminosity_is_approximated() -> None:
         and d.detail["reason"] == "preserve-luminosity"
         for d in document.diagnostics
     )
+
+
+def _stamped(document: SVGDocument) -> list[str]:
+    return [
+        value
+        for node in document.svg.iter()
+        if (value := node.get(ATTRIBUTE)) is not None
+    ]
+
+
+ATTRIBUTE = "data-psd2svg-diagnostics"
+APPROXIMATED = "adjustments/colorbalance-s+50_0_-50-m0_0_0-h0_0_0.psd"
+
+
+def test_emit_diagnostics_is_off_by_default() -> None:
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture(APPROXIMATED)))
+
+    assert document.diagnostics
+    assert _stamped(document) == []
+
+
+def test_emit_diagnostics_sets_codes_on_layer_node() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture(APPROXIMATED)),
+        emit_diagnostics=True,
+    )
+
+    codes = {d.code for d in document.diagnostics if d.layer_path is not None}
+    assert codes
+    assert {c for value in _stamped(document) for c in value.split()} == codes
+    assert ATTRIBUTE in document.tostring()
+
+
+def test_emit_diagnostics_skips_omitted_layers() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("layer-types/vibrance.psd")),
+        emit_diagnostics=True,
+    )
+
+    assert document.diagnostics
+    assert _stamped(document) == []
+
+
+def test_emit_diagnostics_joins_distinct_codes_once() -> None:
+    class TwoCodes(ReportingConverter):
+        def add_pixel(self, layer, depth=0, **attrib):  # type: ignore[no-untyped-def]
+            self.report("test-other", "approximated", size=1)
+            return super().add_pixel(layer, depth=depth, **attrib)
+
+    converter = TwoCodes(PSDImage.open(get_fixture(NESTED)), emit_diagnostics=True)
+    converter.build()
+
+    stamped = [
+        n.get(ATTRIBUTE) for n in converter.svg.iter() if n.get(ATTRIBUTE) is not None
+    ]
+    assert stamped
+    assert set(stamped) == {"test-other test-case"}
+
+
+def test_emit_diagnostics_stamps_clip_path_base() -> None:
+    psd = PSDImage.open(get_fixture("clipping/clipping-4-shape-mask-clippath.psd"))
+    shape = next(
+        layer
+        for layer in psd.descendants()
+        if isinstance(layer, layers.ShapeLayer) and layer.has_vector_mask()
+    )
+    converter = Converter(psd, emit_diagnostics=True)
+    with converter.layer_context(shape):
+        converter.report("test-clip", "m")
+    with converter.add_clip_path(shape):
+        pass
+    converter._stamp_diagnostics()
+
+    clip = next(n for n in converter.svg.iter("clipPath"))
+    assert [n.get(ATTRIBUTE) for n in clip] == ["test-clip"]

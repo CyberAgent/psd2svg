@@ -190,6 +190,10 @@ Where ``--report`` writes; ``-`` (default) is stdout. Requires ``--report``. Non
 
    psd2svg input.psd output.svg --report json --report-file report.json
 
+**--emit-diagnostics**
+
+Set ``data-psd2svg-diagnostics="code1 code2"`` on the SVG element of each layer that has diagnostics, so the SVG carries them without the report. Omitted layers have no element, and document-level codes such as ``font-missing`` have no layer; neither is emitted.
+
 Generating Font Mappings
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

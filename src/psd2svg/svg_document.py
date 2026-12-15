@@ -94,6 +94,7 @@ class SVGDocument:
         resource_limits: ResourceLimits | None = None,
         include_hidden_layers: bool = False,
         crop_layers_to_canvas: bool = False,
+        emit_diagnostics: bool = False,
     ) -> "SVGDocument":
         """Create a new SVGDocument from a PSDImage.
 
@@ -114,6 +115,11 @@ class SVGDocument:
                 attributes, producing cleaner SVG output. Set to True to add class
                 attributes for layer types, effects, and semantic roles (e.g.,
                 "shape-layer", "drop-shadow-effect", "fill") for debugging or styling.
+            emit_diagnostics: Set ``data-psd2svg-diagnostics`` on each layer's node
+                to the space-separated codes of its diagnostics, so the SVG carries
+                them without the document. Default False keeps the output unchanged.
+                Document-level diagnostics, such as missing fonts, have no layer and
+                are not emitted.
             include_hidden_layers: Include layers hidden in Photoshop. When False
                 (default), hidden layers are omitted from the SVG. When True, they are
                 converted like visible layers.
@@ -174,6 +180,7 @@ class SVGDocument:
             enable_text=enable_text,
             enable_title=enable_title,
             enable_class=enable_class,
+            emit_diagnostics=emit_diagnostics,
             text_letter_spacing_offset=text_letter_spacing_offset,
             text_wrapping_mode=text_wrapping_mode,
             font_mapping=font_mapping,
@@ -190,6 +197,7 @@ class SVGDocument:
         enable_text: bool,
         enable_title: bool,
         enable_class: bool,
+        emit_diagnostics: bool,
         text_letter_spacing_offset: float,
         text_wrapping_mode: int,
         font_mapping: dict[str, dict[str, float | str]] | None,
@@ -205,6 +213,7 @@ class SVGDocument:
             enable_text=enable_text,
             enable_title=enable_title,
             enable_class=enable_class,
+            emit_diagnostics=emit_diagnostics,
             include_hidden_layers=include_hidden_layers,
             crop_layers_to_canvas=crop_layers_to_canvas,
             text_letter_spacing_offset=text_letter_spacing_offset,
@@ -1139,6 +1148,7 @@ def convert(
     resource_limits: ResourceLimits | None = None,
     include_hidden_layers: bool = False,
     crop_layers_to_canvas: bool = False,
+    emit_diagnostics: bool = False,
 ) -> SVGDocument:
     """Convenience method to convert a PSD file to an SVG file.
 
@@ -1162,6 +1172,8 @@ def convert(
             attributes, producing cleaner SVG output. Set to True to add class
             attributes for layer types, effects, and semantic roles (e.g.,
             "shape-layer", "drop-shadow-effect", "fill") for debugging or styling.
+        emit_diagnostics: Set ``data-psd2svg-diagnostics`` on each layer's node to
+            the space-separated codes of its diagnostics. Default False.
         include_hidden_layers: Include layers hidden in Photoshop. When False
             (default), hidden layers are omitted from the SVG. When True, they are
             converted like visible layers.
@@ -1241,6 +1253,7 @@ def convert(
         enable_live_shapes=enable_live_shapes,
         enable_title=enable_title,
         enable_class=enable_class,
+        emit_diagnostics=emit_diagnostics,
         include_hidden_layers=include_hidden_layers,
         crop_layers_to_canvas=crop_layers_to_canvas,
         text_letter_spacing_offset=text_letter_spacing_offset,

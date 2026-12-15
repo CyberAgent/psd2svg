@@ -15,7 +15,13 @@ from psd2svg.core.layer import LayerConverter
 from psd2svg.core.paint import PaintConverter
 from psd2svg.core.shape import ShapeConverter
 from psd2svg.core.text import TextConverter
-from psd2svg.diagnostics import DetailValue, Diagnostic, DiagnosticCollector, Severity
+from psd2svg.diagnostics import (
+    DIAGNOSTICS_ATTRIBUTE,
+    DetailValue,
+    Diagnostic,
+    DiagnosticCollector,
+    Severity,
+)
 from psd2svg.resource_limits import ResourceLimits
 
 logger = logging.getLogger(__name__)
@@ -56,6 +62,8 @@ class Converter(
             (default), each layer in the SVG will have a <title> element containing the
             Photoshop layer name for accessibility and debugging. Set to False to omit
             title elements and reduce file size.
+        emit_diagnostics: Set ``data-psd2svg-diagnostics`` on each layer's node to the
+            space-separated codes of its diagnostics. Default False.
         enable_class: Enable insertion of class attributes on SVG elements for debugging
             purposes. When False (default), elements will not have class attributes,
             producing cleaner SVG output. Set to True to add class attributes for layer
@@ -109,6 +117,7 @@ class Converter(
         resource_limits: ResourceLimits | None = None,
         include_hidden_layers: bool = False,
         crop_layers_to_canvas: bool = False,
+        emit_diagnostics: bool = False,
     ) -> None:
         """Initialize the converter internal state."""
         # Source PSD image.
@@ -119,6 +128,7 @@ class Converter(
         self.enable_text = enable_text
         self.enable_title = enable_title
         self.enable_class = enable_class
+        self.emit_diagnostics = emit_diagnostics
         self.text_letter_spacing_offset = text_letter_spacing_offset
         self.text_wrapping_mode = text_wrapping_mode
         self.font_mapping = font_mapping
@@ -132,6 +142,7 @@ class Converter(
 
         self.diagnostics = DiagnosticCollector()
         self._layer_stack: list[layers.Layer] = []
+        self._layer_nodes: dict[tuple[int, ...], ET.Element] = {}
         self._layer_paths: dict[int, tuple[int, ...]] | None = None
 
         # Initialize the SVG root element.
@@ -173,6 +184,9 @@ class Converter(
         else:
             self.add_children(self.psd)
 
+        if self.emit_diagnostics:
+            self._stamp_diagnostics()
+
     def report(
         self,
         code: str,
@@ -193,6 +207,26 @@ class Converter(
                 detail=detail,
             )
         )
+
+    def record_layer_node(self, layer: layers.Layer, node: ET.Element) -> None:
+        """Remember the node a layer was converted to, for emit_diagnostics."""
+        if self.emit_diagnostics:
+            path = self._layer_path(layer)
+            if path is not None:
+                self._layer_nodes[path] = node
+
+    def _stamp_diagnostics(self) -> None:
+        """Set the diagnostic codes of each layer on its node."""
+        codes: dict[tuple[int, ...], list[str]] = {}
+        for diagnostic in self.diagnostics.items:
+            if diagnostic.layer_path is not None:
+                layer_codes = codes.setdefault(diagnostic.layer_path, [])
+                if diagnostic.code not in layer_codes:
+                    layer_codes.append(diagnostic.code)
+        for path, layer_codes in codes.items():
+            node = self._layer_nodes.get(path)
+            if node is not None:
+                node.set(DIAGNOSTICS_ATTRIBUTE, " ".join(layer_codes))
 
     @contextlib.contextmanager
     def layer_context(self, layer: layers.Layer) -> Iterator[None]:

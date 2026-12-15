@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 DetailValue = str | float | int
 
+DIAGNOSTICS_ATTRIBUTE = "data-psd2svg-diagnostics"
+
 
 def _canonical(value: DetailValue) -> tuple[str, object]:
     """Hashable form in which equal numbers match and NaN equals NaN."""

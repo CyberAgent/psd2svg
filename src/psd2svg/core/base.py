@@ -37,6 +37,7 @@ class ConverterProtocol(Protocol):
     enable_text: bool
     enable_title: bool
     enable_class: bool
+    emit_diagnostics: bool
     include_hidden_layers: bool
     crop_layers_to_canvas: bool
     _effects_ancestor_depth: int
@@ -207,6 +208,7 @@ class ConverterProtocol(Protocol):
     ) -> None: ...
     @contextlib.contextmanager
     def layer_context(self, layer: layers.Layer) -> Iterator[None]: ...
+    def record_layer_node(self, layer: layers.Layer, node: ET.Element) -> None: ...
     def auto_id(self, prefix: str = "") -> str: ...
     def check_image_dimension(
         self, width: int, height: int, *, description: str
