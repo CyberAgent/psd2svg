@@ -440,6 +440,7 @@ class PaintConverter(ConverterProtocol):
             self.report(
                 "gradient-unsupported",
                 "Stripes gradient interpolation is rendered with classic stops.",
+                severity=Severity.WARNING,
                 reason="stripes-interpolation",
             )
 

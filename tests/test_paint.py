@@ -17,6 +17,7 @@ from psd_tools.terminology import Key, Unit
 
 from psd2svg.core.converter import Converter
 from psd2svg.core.paint import PaintConverter, get_dash_offset_in_pixels
+from psd2svg.diagnostics import Severity
 from tests.conftest import get_fixture
 
 
@@ -135,6 +136,19 @@ def test_noise_gradient_fill_is_skipped(fixture: str, tag: Tag) -> None:
     )
     assert not any(node.tag.endswith("Gradient") for node in converter.svg.iter())
     assert any(node.get("fill") == "none" for node in converter.svg.iter())
+
+
+def test_stripes_interpolation_is_reported_as_warning() -> None:
+    psdimage = PSDImage.open(get_fixture("paint/linear-gradient-3-interp-stripes.psd"))
+    converter = Converter(psdimage)
+    converter.build()
+
+    assert any(
+        d.code == "gradient-unsupported"
+        and d.detail["reason"] == "stripes-interpolation"
+        and d.severity == Severity.WARNING
+        for d in converter.diagnostics.items
+    )
 
 
 def test_dashed_stroke_is_converted() -> None:
