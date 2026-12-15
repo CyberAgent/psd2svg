@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol
 from unittest.mock import patch
 
@@ -879,10 +880,11 @@ class TestCLIArgumentParsing:
         """
         captured: list[ResourceLimits] = []
 
-        def spy(*args: object, **kwargs: object) -> None:
+        def spy(*args: object, **kwargs: object) -> SimpleNamespace:
             limits = kwargs["resource_limits"]
             assert isinstance(limits, ResourceLimits)
             captured.append(limits)
+            return SimpleNamespace(diagnostics=[])
 
         monkeypatch.setattr("psd2svg.__main__.convert", spy)
 
@@ -911,10 +913,11 @@ class TestCLIArgumentParsing:
         """Test --unlimited-resources disables every limit convert() receives."""
         captured: list[ResourceLimits] = []
 
-        def spy(*args: object, **kwargs: object) -> None:
+        def spy(*args: object, **kwargs: object) -> SimpleNamespace:
             limits = kwargs["resource_limits"]
             assert isinstance(limits, ResourceLimits)
             captured.append(limits)
+            return SimpleNamespace(diagnostics=[])
 
         monkeypatch.setattr("psd2svg.__main__.convert", spy)
 
@@ -1386,10 +1389,11 @@ class TestTotalPixelBudget:
         """Test --max-total-pixels reaches ResourceLimits."""
         captured: list[ResourceLimits] = []
 
-        def fake_convert(*args: object, **kwargs: object) -> None:
+        def fake_convert(*args: object, **kwargs: object) -> SimpleNamespace:
             limits = kwargs["resource_limits"]
             assert isinstance(limits, ResourceLimits)
             captured.append(limits)
+            return SimpleNamespace(diagnostics=[])
 
         monkeypatch.setattr("psd2svg.__main__.convert", fake_convert)
         monkeypatch.setattr(

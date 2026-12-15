@@ -173,6 +173,23 @@ Set the level by name (for example ``DEBUG``). Overrides ``-v`` and ``-q``.
 
    psd2svg input.psd output.svg -vv
 
+Diagnostics
+~~~~~~~~~~~
+
+After a conversion that recorded diagnostics, one line goes to stderr, for example ``output.svg: 3 notes, 1 warning (use --report for details)``. It is not printed when there are none, or with ``-q``. Codes are listed under "Diagnostic Codes" in :doc:`limitations`.
+
+**--report FORMAT**
+
+Write every diagnostic as ``text`` or ``json`` instead of the summary line. Each JSON entry has ``code``, ``severity``, ``message``, ``layer``, ``layer_path`` and ``detail``.
+
+**--report-file PATH**
+
+Where ``--report`` writes; ``-`` (default) is stdout.
+
+.. code-block:: bash
+
+   psd2svg input.psd output.svg --report json --report-file report.json
+
 Generating Font Mappings
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

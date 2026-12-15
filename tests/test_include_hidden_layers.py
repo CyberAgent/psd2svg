@@ -94,7 +94,7 @@ def test_convert_include_hidden_layers(tmp_path: Path) -> None:
 
 def test_cli_include_hidden_layers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pass --include-hidden-layers from the CLI to convert()."""
-    mock_convert = Mock()
+    mock_convert = Mock(return_value=Mock(diagnostics=[]))
     monkeypatch.setattr(cli, "convert", mock_convert)
     monkeypatch.setattr(
         sys,

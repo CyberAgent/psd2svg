@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **CLI diagnostics summary and `--report`** (#PR)
+  - A one-line count of notes and warnings goes to stderr (suppressed by `-q`); `--report text|json` with `--report-file` writes the full list. `convert()` now returns the `SVGDocument`.
+
 - **Adjustment, gradient, stroke and effect limitations reported as diagnostics** (#551)
   - Unsupported adjustments, gradients, fills, strokes and effects, and approximated ones, appear in `SVGDocument.diagnostics`; codes are listed in `docs/limitations.rst`.
 
