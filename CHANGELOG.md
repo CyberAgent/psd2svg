@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Opt-in `emit_diagnostics` SVG attribute** (#PR)
+- **Opt-in `emit_diagnostics` SVG attribute** (#556)
   - `emit_diagnostics=True` or `--emit-diagnostics` sets `data-psd2svg-diagnostics="code1 code2"` on each layer's element; off by default.
 
 - **CLI diagnostics summary and `--report`** (#554)
