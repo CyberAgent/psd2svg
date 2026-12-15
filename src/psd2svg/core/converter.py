@@ -111,13 +111,13 @@ class Converter(
         enable_text: bool = True,
         enable_title: bool = False,
         enable_class: bool = False,
-        emit_diagnostics: bool = False,
         text_letter_spacing_offset: float = 0.0,
         text_wrapping_mode: int = 0,
         font_mapping: dict[str, dict[str, float | str]] | None = None,
         resource_limits: ResourceLimits | None = None,
         include_hidden_layers: bool = False,
         crop_layers_to_canvas: bool = False,
+        emit_diagnostics: bool = False,
     ) -> None:
         """Initialize the converter internal state."""
         # Source PSD image.

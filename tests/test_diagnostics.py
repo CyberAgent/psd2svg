@@ -270,3 +270,21 @@ def test_emit_diagnostics_joins_distinct_codes_once() -> None:
     ]
     assert stamped
     assert set(stamped) == {"test-other test-case"}
+
+
+def test_emit_diagnostics_stamps_clip_path_base() -> None:
+    psd = PSDImage.open(get_fixture("clipping/clipping-4-shape-mask-clippath.psd"))
+    shape = next(
+        layer
+        for layer in psd.descendants()
+        if isinstance(layer, layers.ShapeLayer) and layer.has_vector_mask()
+    )
+    converter = Converter(psd, emit_diagnostics=True)
+    with converter.layer_context(shape):
+        converter.report("test-clip", "m")
+    with converter.add_clip_path(shape):
+        pass
+    converter._stamp_diagnostics()
+
+    clip = next(n for n in converter.svg.iter("clipPath"))
+    assert [n.get(ATTRIBUTE) for n in clip] == ["test-clip"]

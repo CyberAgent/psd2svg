@@ -556,6 +556,7 @@ class LayerConverter(ConverterProtocol):
             )
             self.set_opacity(layer.opacity / 255.0, target)
             self.apply_mask(layer, target)
+        self.record_layer_node(layer, target)
 
         # NOTE: We actually need to apply the mask to the <clipPath> node
         # to combine effects, but SVG viewers have poor support for that.
