@@ -3208,7 +3208,7 @@ _requires_georgia = pytest.mark.skipif(
 
 
 # The box-* samples use Photoshop 27.11.0, 72 ppi and black "Hg" in a
-# 260 x 110 px box at (20, 20). Only two cases exceed 2 px (issue #521).
+# 260 x 110 px box at (20, 20). Only Georgia at 72 px exceeds 2 px (issue #521).
 @pytest.mark.parametrize(
     "fixture, max_offset",
     [
@@ -3218,7 +3218,7 @@ _requires_georgia = pytest.mark.skipif(
         pytest.param("box-Georgia-32", 2, marks=_requires_georgia),
         pytest.param("box-Georgia-72", 3, marks=_requires_georgia),
         pytest.param("box-NotoSansCJKjp-Regular-32", 2, marks=requires_noto_sans_cjk),
-        pytest.param("box-NotoSansCJKjp-Regular-72", 6, marks=requires_noto_sans_cjk),
+        pytest.param("box-NotoSansCJKjp-Regular-72", 2, marks=requires_noto_sans_cjk),
     ],
 )
 @pytest.mark.parametrize(
@@ -3233,12 +3233,14 @@ def test_box_text_first_line_matches_photoshop(
 ) -> None:
     """Compare the first row of visible ink in native SVG and the PSD composite."""
     psd = PSDImage.open(get_fixture(f"texts/{fixture}.psd"))
+    document = SVGDocument.from_psd(psd)
     rasterizer = rasterizer_factory()
-    try:
-        rendered = SVGDocument.from_psd(psd).rasterize(rasterizer=rasterizer)
-    finally:
-        if isinstance(rasterizer, PlaywrightRasterizer):
-            rasterizer.close()
+    if isinstance(rasterizer, PlaywrightRasterizer):
+        # Chromium can silently substitute a font when a file URL is blocked.
+        with rasterizer:
+            rendered = rasterizer.from_string(document.tostring(embed_fonts=True))
+    else:
+        rendered = document.rasterize(rasterizer=rasterizer)
 
     expected = _ink_row_tops(psd.composite())[0]
     actual = _ink_row_tops(rendered)[0]

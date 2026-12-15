@@ -10,6 +10,7 @@ import os
 import re
 from io import BytesIO
 from typing import Union
+from urllib.parse import unquote
 
 import resvg_py
 from PIL import Image
@@ -138,7 +139,7 @@ class ResvgRasterizer(BaseRasterizer):
         matches = pattern.findall(svg_content)
         for match in matches:
             # Remove file:// prefix to get the actual path
-            font_path = match.replace("file://", "")
+            font_path = unquote(match.removeprefix("file://"))
 
             # Validate file extension
             _, ext = os.path.splitext(font_path.lower())

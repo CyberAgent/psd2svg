@@ -702,6 +702,12 @@ def test_rasterizer_reads_baseline_shift_only_from_tspan() -> None:
 class TestFontFilePathValidation:
     """Tests for font file path validation in ResvgRasterizer."""
 
+    def test_extract_encoded_font_path(self, tmp_path: Path) -> None:
+        font = tmp_path / "日本語 font.otf"
+        font.touch()
+        svg = f'src: url("file://{tmp_path}/%E6%97%A5%E6%9C%AC%E8%AA%9E%20font.otf")'
+        assert ResvgRasterizer._extract_font_file_paths(svg) == [str(font)]
+
     def test_extract_font_file_paths_valid(self, tmp_path: Path) -> None:
         """Test extraction of valid font file paths."""
         # Create a dummy font file
