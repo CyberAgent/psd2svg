@@ -11,7 +11,12 @@ from psd2svg import image_utils, svg_utils
 from psd2svg.core import font_utils
 from psd2svg.core.converter import Converter
 from psd2svg.core.font_utils import FontInfo
-from psd2svg.diagnostics import Diagnostic
+from psd2svg.diagnostics import (
+    DetailValue,
+    Diagnostic,
+    DiagnosticCollector,
+    Severity,
+)
 from psd2svg.rasterizer import BaseRasterizer, ResvgRasterizer
 from psd2svg.resource_limits import ResourceLimits
 from psd2svg.timeout_utils import with_timeout
@@ -56,6 +61,25 @@ class SVGDocument:
     _font_data_cache: dict[str, str] = dataclasses.field(
         default_factory=dict, init=False, repr=False
     )
+    _collector: DiagnosticCollector = dataclasses.field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._collector = DiagnosticCollector(self.diagnostics)
+
+    def _report(
+        self,
+        code: str,
+        message: str,
+        *,
+        severity: Severity = Severity.NOTE,
+        **detail: DetailValue,
+    ) -> None:
+        """Record a diagnostic that belongs to the document, not to a layer."""
+        diagnostic = Diagnostic(
+            code=code, severity=severity, message=message, detail=detail
+        )
+        if self._collector.add(diagnostic):
+            self.diagnostics.append(diagnostic)
 
     @staticmethod
     def from_psd(
@@ -899,17 +923,16 @@ class SVGDocument:
                     charset_codepoints=charset_codepoints,
                 )
             except Exception as e:
-                logger.warning(
-                    f"Font resolution failed for PostScript name '{ps_name}': {e}. "
-                    "Keeping PostScript name in SVG."
-                )
+                logger.debug(f"Font resolution failed for '{ps_name}': {e}")
                 resolved_font = None
 
             if resolved_font is None:
-                # No resolution - keep PostScript name
-                logger.warning(
-                    f"Font '{ps_name}' not found via platform resolution. "
-                    "Keeping PostScript name in SVG."
+                self._report(
+                    "font-missing",
+                    f"Font '{ps_name}' was not found on this system; the SVG keeps "
+                    "the PostScript name and renderers substitute another font.",
+                    severity=Severity.WARNING,
+                    font=ps_name,
                 )
                 continue
 
@@ -992,13 +1015,16 @@ class SVGDocument:
                 resolved_font.italic,
             )
             if descriptor in emitted:
-                logger.warning(
+                self._report(
+                    "font-face-conflict",
                     f"Font '{resolved_font.file}' has the same @font-face "
-                    f"descriptor as '{emitted[descriptor]}' "
-                    f"(family='{resolved_font.family}', "
-                    f"weight={resolved_font.css_weight}, "
-                    f"style={'italic' if resolved_font.italic else 'normal'}), "
-                    "so which one a renderer picks is undefined."
+                    f"descriptor as '{emitted[descriptor]}', so which one a "
+                    "renderer picks is undefined.",
+                    severity=Severity.WARNING,
+                    font=resolved_font.postscript_name,
+                    family=resolved_font.family,
+                    weight=resolved_font.css_weight,
+                    italic=int(resolved_font.italic),
                 )
 
             # Step 4: Generate CSS source (data URI or file URL)
@@ -1043,17 +1069,12 @@ class SVGDocument:
                     f"with {source_desc}: {css_source[:50]}..."
                 )
 
-            except (FileNotFoundError, IOError) as e:
-                logger.warning(
-                    f"Failed to create {source_desc} for font "
-                    f"'{resolved_font.file}': {e}. "
-                    "Font will not be embedded."
-                )
-                continue
             except Exception as e:
-                logger.warning(
-                    f"Failed to process font '{resolved_font.file}': {e}. "
-                    "Font will not be embedded."
+                self._report(
+                    "font-embed-failed",
+                    f"Font '{resolved_font.file}' could not be embedded: {e}",
+                    severity=Severity.WARNING,
+                    font=resolved_font.postscript_name,
                 )
                 continue
 

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Text and font cases reported as diagnostics** (#548)
+  - Wrapping, Justify All, overflow, span scaling, faux bold, missing fonts and embedding failures appear in `SVGDocument.diagnostics`; codes are listed in `docs/limitations.rst`.
+
 - **Structured conversion diagnostics** (#542)
   - `SVGDocument.diagnostics` holds `Diagnostic` records; converters report through `Converter.report()`, which also logs.
 
