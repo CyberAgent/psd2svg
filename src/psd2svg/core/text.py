@@ -38,6 +38,7 @@ from psd_tools.api import layers
 from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
+from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
     FontBaseline,
     FontCaps,
@@ -496,6 +497,73 @@ def _renders_content(paragraph: Paragraph) -> bool:
     return any(span.text.strip("\r") for span in paragraph.spans)
 
 
+def _is_justified(paragraph: Paragraph) -> bool:
+    return paragraph.justification in (
+        Justification.JUSTIFY_LAST_LEFT,
+        Justification.JUSTIFY_LAST_RIGHT,
+        Justification.JUSTIFY_LAST_CENTER,
+        Justification.JUSTIFY_ALL,
+    )
+
+
+def _needs_paragraph_alignment(paragraphs: list[Paragraph]) -> bool:
+    """Only change line boxes for size changes between uniform paragraphs."""
+    if len(paragraphs) < 2:
+        return False
+    sizes = set()
+    for paragraph in paragraphs:
+        # A missing LeadingType does not identify a baseline convention.
+        if (
+            paragraph.style.get("LeadingType") is None
+            or paragraph.style.leading_type not in (0, 1)
+            or paragraph.compute_leading() <= 0
+        ):
+            return False
+        for span in paragraph:
+            if (
+                SOFT_LINE_BREAK in span.text
+                or span.style.horizontal_scale != 1
+                or span.style.vertical_scale != 1
+            ):
+                return False
+        paragraph_sizes = {
+            span.style.font_size for span in paragraph if span.text.strip("\r")
+        }
+        if len(paragraph_sizes) > 1:
+            return False
+        sizes.update(paragraph_sizes)
+    return len(sizes) > 1
+
+
+def _align_paragraph(
+    styles: dict[str, str], paragraph: Paragraph, first: bool, spacing: float
+) -> None:
+    """Align paragraph starts using the browser's own line and font metrics."""
+    styles["flex"] = "none"
+    styles.pop("margin-block-start", None)
+    if spacing > 0:
+        styles["padding-block-start"] = svg_utils.num2str_with_unit(spacing)
+    if _renders_content(paragraph):
+        if paragraph.style.leading_type == 1:
+            # Move half the extra line height from the start to the end.
+            # The two margins cancel, so a wrapped paragraph keeps its height.
+            styles["margin-block-start"] = "calc((1em - 1lh) / 2)"
+            styles["margin-block-end"] = "calc((1lh - 1em) / 2)"
+        else:
+            # Trim to cap and baseline, restoring one leading across the break.
+            styles["text-box"] = "var(--psd2svg-trim, normal)"
+            if not first:
+                styles["margin-block-start"] = "var(--psd2svg-gap, 0px)"
+
+    # CSS rejects negative padding. Keep the gap even on empty paragraphs.
+    if spacing < 0:
+        correction = styles.get("margin-block-start")
+        gap = svg_utils.num2str_with_unit(-spacing)
+        styles["margin-block-start"] = (
+            f"calc({correction} - {gap})" if correction else f"-{gap}"
+        )
+
+
 def _half_leading_compensation(paragraph: Paragraph, leading: float) -> float:
     """Return the negative start margin that pulls the first line up.
 
@@ -534,8 +602,8 @@ def _minimum_block_extent(paragraphs: list[Paragraph]) -> float | None:
             _paragraph_spacing(previous, paragraph) if previous is not None else 0.0
         )
         if not _renders_content(paragraph):
-            # No line box, so no height - but the margin is still emitted, and
-            # a negative one pulls the paragraphs around it together.
+            # Keep this a conservative lower bound. A trailing CR can be
+            # the story terminator. Negative margins still reduce the extent.
             extent += min(spacing, 0.0)
             previous = paragraph
             continue
@@ -874,25 +942,16 @@ class TextConverter(ConverterProtocol):
             and text_setting.shape_type == ShapeType.BOUNDING_BOX
         )
 
-        if text_setting.shape_type == ShapeType.BOUNDING_BOX:
-            if use_foreign_object:
-                self.report(
-                    "text-wrapping-renderer-dependent",
-                    "Bounding box text is wrapped by the renderer, so line breaks "
-                    "can differ from Photoshop.",
-                )
-            else:
-                self.report(
-                    "text-wrapping-not-applied",
-                    "Bounding box text keeps explicit paragraph and Shift+Enter "
-                    "breaks but does not wrap automatically, so lines Photoshop "
-                    "wrapped to fit the box run on.",
-                )
-
         if use_foreign_object:
-            return self._create_foreign_object_text(text_setting)
-        else:
-            return self._create_native_svg_text(text_setting)
+            return self._create_foreign_object_text(text_setting, layer)
+        if text_setting.shape_type == ShapeType.BOUNDING_BOX:
+            self.report(
+                "text-wrapping-not-applied",
+                "Bounding box text keeps explicit paragraph and Shift+Enter "
+                "breaks but does not wrap automatically, so lines Photoshop "
+                "wrapped to fit the box run on.",
+            )
+        return self._create_native_svg_text(text_setting)
 
     def _create_text_path_node(
         self,
@@ -1285,7 +1344,9 @@ class TextConverter(ConverterProtocol):
         )
         return inline_scale[0] if is_horizontal else inline_scale[1]
 
-    def _create_foreign_object_text(self, text_setting: TypeSetting) -> ET.Element:
+    def _create_foreign_object_text(
+        self, text_setting: TypeSetting, layer: layers.TypeLayer
+    ) -> ET.Element:
         """Create <foreignObject> with XHTML content for text wrapping.
 
         This method creates a foreignObject element containing XHTML div/p/span
@@ -1294,6 +1355,7 @@ class TextConverter(ConverterProtocol):
 
         Args:
             text_setting: TypeSetting object with text data.
+            layer: Source layer whose TextIndex identifies its saved story.
 
         Returns:
             foreignObject element containing XHTML content.
@@ -1325,9 +1387,31 @@ class TextConverter(ConverterProtocol):
         if not transform.is_translation_only():
             svg_utils.set_attribute(foreign_obj, "transform", transform.to_svg_matrix())
 
-        # Check if any paragraph has auto hyphenation enabled
-        # If so, add lang attribute for CSS hyphens to work
         paragraphs = _logical_paragraphs(list(text_setting))
+        wraps = saved_wraps(self.psd, layer, text_setting, paragraphs)
+        if wraps:
+            paragraphs = paragraphs[: len(wraps)]
+            # Clip the source too: a justified final paragraph still reflows
+            # from its original spans, including spaces between saved lines.
+            end = wraps[-1][-1].spans[-1].end
+            last = paragraphs[-1]
+            if _is_justified(last) and end < last.spans[-1].end:
+                paragraphs[-1] = replace(
+                    last,
+                    spans=[
+                        replace(span, end=end, text=span.text[: end - span.start])
+                        if span.end > end
+                        else span
+                        for span in last
+                        if span.start < end
+                    ],
+                )
+        if not wraps or any(_is_justified(p) for p in paragraphs):
+            self.report(
+                "text-wrapping-renderer-dependent",
+                "Bounding box text is wrapped by the renderer, so line breaks "
+                "can differ from Photoshop.",
+            )
         has_hyphenation = any(p.style.auto_hyphenate for p in paragraphs)
 
         self._report_certain_overflow(paragraphs, text_setting, bounds)
@@ -1336,6 +1420,10 @@ class TextConverter(ConverterProtocol):
         container_styles = self._get_foreign_object_container_styles(
             text_setting, bounds
         )
+        adjust_leading = _needs_paragraph_alignment(paragraphs)
+        if adjust_leading:
+            # Keep signed margins from collapsing between adjacent paragraphs.
+            container_styles.update({"display": "flex", "flex-direction": "column"})
         div = svg_utils.create_xhtml_node(
             "div",
             parent=foreign_obj,
@@ -1355,6 +1443,25 @@ class TextConverter(ConverterProtocol):
                 text_setting,
                 first_paragraph=index == 0,
                 spacing=spacing,
+                # A forced break makes the preceding line a CSS last line.
+                lines=wraps[index] if wraps and not _is_justified(paragraph) else None,
+                adjust_leading=adjust_leading,
+            )
+
+        if adjust_leading and any(p.style.leading_type == 0 for p in paragraphs):
+            # Keep trimming and its compensating margin together. Firefox can
+            # resolve the margin even when it cannot trim the line box.
+            div.set("data-psd2svg-baseline", "")
+            svg_utils.create_xhtml_node(
+                "style",
+                parent=div,
+                text=(
+                    "@supports (text-box: trim-both cap alphabetic) and "
+                    "(margin-block-start: calc(1lh - 1cap)) { "
+                    "[data-psd2svg-baseline] { "
+                    "--psd2svg-trim: trim-both cap alphabetic; "
+                    "--psd2svg-gap: calc(1lh - 1cap); } }"
+                ),
             )
 
         if layer_scale is not None:
@@ -2053,6 +2160,8 @@ class TextConverter(ConverterProtocol):
         text_setting: TypeSetting,
         first_paragraph: bool,
         spacing: float,
+        lines: list[Paragraph] | None = None,
+        adjust_leading: bool = False,
     ) -> None:
         """Add a paragraph as XHTML <p> element.
 
@@ -2062,15 +2171,22 @@ class TextConverter(ConverterProtocol):
             text_setting: TypeSetting object for font info lookup.
             first_paragraph: Whether this is the first paragraph of the layer.
             spacing: Block-axis gap from the previous paragraph.
+            lines: Saved visible lines, or None for browser wrapping.
+            adjust_leading: Apply font-relative spacing across size changes.
         """
         # Get paragraph CSS styles
         p_styles = self._get_foreign_object_paragraph_styles(
             paragraph, text_setting, first_paragraph, spacing
         )
 
-        # XHTML layout ignores xml:space; CSS white-space governs it. pre-wrap
-        # rather than pre, since the paragraph still has to wrap.
-        if any(_needs_whitespace_preservation(span.text) for span in paragraph):
+        if adjust_leading:
+            _align_paragraph(p_styles, paragraph, first_paragraph, spacing)
+        if not _renders_content(paragraph):
+            # An empty span contributes no line box, even at the same font size.
+            p_styles["block-size"] = "1lh"
+        if lines:
+            p_styles["white-space"] = "pre"
+        elif any(_needs_whitespace_preservation(span.text) for span in paragraph):
             p_styles["white-space"] = "pre-wrap"
 
         # Create <p> element
@@ -2101,15 +2217,14 @@ class TextConverter(ConverterProtocol):
                     )
             return
 
-        # Add spans. The reference size is the same for every span of the
-        # paragraph, so it is computed once here rather than per span.
-        alignment_reference_size = self._alignment_reference_size(
-            paragraph, text_setting
-        )
-        for span in paragraph:
-            self._add_foreign_object_span(
-                p_elem, span, text_setting, paragraph, alignment_reference_size
-            )
+        for index, line in enumerate(lines or [paragraph]):
+            if index:
+                svg_utils.create_xhtml_node("br", parent=p_elem)
+            reference = self._alignment_reference_size(line, text_setting)
+            for span in line:
+                self._add_foreign_object_span(
+                    p_elem, span, text_setting, line, reference, inline=adjust_leading
+                )
 
     def _foreign_object_font_size(self, span: Span, text_setting: TypeSetting) -> float:
         """Return the font size a span renders at in the foreignObject output.
@@ -2223,9 +2338,7 @@ class TextConverter(ConverterProtocol):
         # each paragraph takes more than its line-height and they drift apart
         # (issue #421). Matched to the span that sets the line box, the strut
         # covers that span's inline box and the line box comes out at the
-        # leading. A paragraph with no text is not held open at all: its span
-        # becomes an empty inline-block, which measures 0x0 and generates no
-        # line box, so the <p> collapses to nothing whatever font it names.
+        # leading. Empty paragraphs reserve one line explicitly.
         strut = self._line_box_span(paragraph, text_setting)
         if strut is not None:
             postscript_name = text_setting.get_postscript_name(strut.style.font)
@@ -2327,6 +2440,8 @@ class TextConverter(ConverterProtocol):
         text_setting: TypeSetting,
         paragraph: Paragraph,
         alignment_reference_size: float | None = None,
+        *,
+        inline: bool = False,
     ) -> None:
         """Add a text span as XHTML <span> element.
 
@@ -2343,6 +2458,9 @@ class TextConverter(ConverterProtocol):
         span_styles = self._get_foreign_object_span_styles(
             span, text_setting, paragraph, alignment_reference_size
         )
+
+        if inline:
+            span_styles["display"] = "inline"
 
         # Create <span> element
         # If no styles needed, add text directly to paragraph

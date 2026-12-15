@@ -131,7 +131,17 @@ Controls how bounding box text is rendered. Requires: ``from psd2svg.core.text i
 * **NONE (default):** Native SVG ``<text>`` elements (no wrapping, best compatibility)
 * **FOREIGN_OBJECT:** Uses ``<foreignObject>`` with HTML for wrapping (experimental, not supported by ResvgRasterizer)
 
-**SVG output difference:**
+In ``FOREIGN_OBJECT`` mode, a supported horizontal text box with saved
+automatic breaks uses one XHTML ``<p>`` per paragraph and ``<br>`` at each
+saved wrap. Justified paragraphs keep browser wrapping so that intermediate
+lines remain justified. The converter reads the source ranges from Photoshop's
+document-level ``Txt2`` block. CSS still lays out the text and sets the
+line heights. Editing the SVG does not reflow these fixed lines.
+
+If saved breaks cannot be used, the browser wraps the original text.
+See :doc:`limitations` for layout and browser restrictions.
+
+**SVG output without saved breaks:**
 
 .. code-block:: xml
 
