@@ -113,9 +113,7 @@ def test_grayscale_solid_fill_colors() -> None:
         ("paint/radial-gradient-1.psd", Tag.VECTOR_STROKE_CONTENT_DATA),
     ],
 )
-def test_noise_gradient_fill_is_skipped(
-    fixture: str, tag: Tag, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_noise_gradient_fill_is_skipped(fixture: str, tag: Tag) -> None:
     noise_psd = PSDImage.open(get_fixture("effects/noise-gradient-overlay.psd"))
     noise_layer = next(layer for layer in noise_psd.descendants() if layer.effects)
     noise_effect = next(iter(noise_layer.effects.find("gradientoverlay")))
@@ -128,9 +126,8 @@ def test_noise_gradient_fill_is_skipped(
     setting = layer.tagged_blocks.get_data(tag)
     setting[Key.Gradient] = noise_effect.gradient
 
-    with caplog.at_level(logging.DEBUG, logger="psd2svg.core.paint"):
-        converter = Converter(psdimage)
-        converter.build()
+    converter = Converter(psdimage)
+    converter.build()
 
     assert any(
         d.code == "gradient-unsupported" and d.detail["reason"] == "noise"

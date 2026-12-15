@@ -420,16 +420,16 @@ class PaintConverter(ConverterProtocol):
     def report_gradient_interpolation(self, method: Any) -> None:
         """Report a gradient interpolation method that SVG cannot reproduce."""
         if method.enum == Enum.Perceptual:
-            name, supported = "perceptual", True
+            name, approximated = "perceptual", True
         elif method.enum == Enum.Linear:
-            name, supported = "linear", True
+            name, approximated = "linear", True
         elif method.enum == b"GIMs":
-            name, supported = "stripes", False
+            name, approximated = "stripes", False
         elif method.enum == Key.Smooth:
-            name, supported = "smooth", True
+            name, approximated = "smooth", True
         else:
             return  # Classic is the SVG default.
-        if supported:
+        if approximated:
             self.report(
                 "gradient-approximated",
                 f"{name.capitalize()} gradient interpolation is approximated "
