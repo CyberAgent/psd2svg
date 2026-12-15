@@ -267,7 +267,6 @@ def format_report(diagnostics: Sequence[Diagnostic], report_format: str) -> str:
                 for d in diagnostics
             ],
             indent=2,
-            ensure_ascii=False,
         )
     lines = []
     for d in diagnostics:
@@ -326,7 +325,8 @@ def main() -> None:
         report = format_report(document.diagnostics, args.report)
         text = report + "\n" if report else ""
         if args.report_file == "-":
-            sys.stdout.write(text)
+            encoding = sys.stdout.encoding or "utf-8"
+            sys.stdout.write(text.encode(encoding, "backslashreplace").decode(encoding))
         else:
             with open(args.report_file, "w", encoding="utf-8") as f:
                 f.write(text)

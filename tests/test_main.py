@@ -1,3 +1,4 @@
+import io
 import json
 import logging
 import sys
@@ -162,3 +163,21 @@ def test_cli_end_to_end_silent_without_diagnostics(
     out = _run(monkeypatch, tmp_path)
     assert out.exists()
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("report_format", ["text", "json"])
+def test_cli_report_stdout_survives_legacy_encoding(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    report_format: str,
+) -> None:
+    buffer = io.BytesIO()
+    stdout = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")
+    diagnostics = [Diagnostic("c", Severity.NOTE, "m", layer="日本語", layer_path=(0,))]
+    monkeypatch.setattr(
+        "psd2svg.__main__.convert", lambda *a, **k: _FakeDocument(diagnostics)
+    )
+    monkeypatch.setattr(sys, "stdout", stdout)
+    _run(monkeypatch, tmp_path, "--report", report_format)
+    stdout.flush()
+    assert buffer.getvalue()
