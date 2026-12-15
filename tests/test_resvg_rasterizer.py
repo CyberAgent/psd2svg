@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from psd2svg.core.font_utils import create_file_url
 from psd2svg.rasterizer import ResvgRasterizer
 
 
@@ -705,7 +706,7 @@ class TestFontFilePathValidation:
     def test_extract_encoded_font_path(self, tmp_path: Path) -> None:
         font = tmp_path / "日本語 font.otf"
         font.touch()
-        svg = f'src: url("file://{tmp_path}/%E6%97%A5%E6%9C%AC%E8%AA%9E%20font.otf")'
+        svg = f'src: url("{create_file_url(str(font))}")'
         assert ResvgRasterizer._extract_font_file_paths(svg) == [str(font)]
 
     def test_extract_font_file_paths_valid(self, tmp_path: Path) -> None:
