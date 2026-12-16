@@ -113,7 +113,7 @@ committer, so do not use it on commits authored by someone else.
 
 ## AI-Assisted Contributions
 
-AI assistance is welcome - this project is developed with it (see [CLAUDE.md](CLAUDE.md)).
+AI assistance is welcome - this project is developed with it (see [AGENTS.md](AGENTS.md)).
 Two conditions:
 
 - **Disclose it.** Say in the PR description which parts were AI-generated.
@@ -136,7 +136,7 @@ unexplained will be closed, whether or not it works.
 For detailed standards, architecture information, and development practices, see:
 
 - [Development Guide](https://psd2svg.readthedocs.io/en/latest/development.html) - Comprehensive development documentation
-- [CLAUDE.md](CLAUDE.md) - Quick reference and AI-assisted development guidance
+- [AGENTS.md](AGENTS.md) - Quick reference and AI-assisted development guidance
 
 ## What to Include in Your PR
 

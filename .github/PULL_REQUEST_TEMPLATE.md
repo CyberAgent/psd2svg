@@ -55,7 +55,7 @@ Closes #
 - [ ] README.md updated (if needed)
 - [ ] Docstrings added/updated (if needed)
 - [ ] Sphinx documentation updated (if needed)
-- [ ] CLAUDE.md updated (if needed)
+- [ ] AGENTS.md updated (if needed)
 
 ## Breaking Changes
 
