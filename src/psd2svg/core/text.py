@@ -38,6 +38,7 @@ from psd_tools.api import layers
 from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
+from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
 from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
     FontBaseline,
@@ -1154,6 +1155,7 @@ class TextConverter(ConverterProtocol):
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
                 previous_font_size: float | None = None
+                previous_char = ""
                 final_span: EmittedSpan | None = None
                 alignment_reference_size = self._alignment_reference_size(
                     paragraph, text_setting
@@ -1166,12 +1168,16 @@ class TextConverter(ConverterProtocol):
                         paragraph_origin=(origin_x, origin_y),
                         text_element_scale=text_element_scale,
                         kerning_reference_size=previous_font_size,
+                        previous_char=previous_char,
                         alignment_reference_size=alignment_reference_size,
                     )
                     # Manual kerning belongs to the boundary before the current
                     # character. Empty and carriage-return-only runs do not create
                     # such a boundary and must not replace the preceding size.
-                    if span.text.strip("\r"):
+                    if drawn := span.text.strip("\r"):
+                        previous_char = drawn[-1]
+                        if span.style.font_caps == FontCaps.ALL_CAPS:
+                            previous_char = previous_char.upper()
                         previous_font_size = emitted.font_size
                         final_span = emitted
                 # SVG counts tracking after the last character in the line's
@@ -1673,6 +1679,7 @@ class TextConverter(ConverterProtocol):
         text_element_scale: float | None = None,
         kerning_reference_size: float | None = None,
         alignment_reference_size: float | None = None,
+        previous_char: str = "",
     ) -> EmittedSpan:
         """Add a text span to the paragraph node.
 
@@ -1686,6 +1693,7 @@ class TextConverter(ConverterProtocol):
                 ``<text>`` element by :meth:`_apply_text_element_scaling`, if any.
             kerning_reference_size: Emitted font size of the preceding drawable
                 character, or None at a paragraph boundary.
+            previous_char: Last character drawn on this line, if any.
             alignment_reference_size: Largest em box in the paragraph, which
                 character alignment aligns this span to, or None to leave the
                 span where SVG puts it.
@@ -1856,12 +1864,19 @@ class TextConverter(ConverterProtocol):
             and kerning_reference_size is not None
             and span.text.strip("\r")
         ):
-            kerning_offset = style.kerning / 1000 * kerning_reference_size
-            # Use dx for horizontal text, dy for vertical text
+            kerning = style.kerning
             if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
-                svg_utils.set_attribute(tspan, "dx", kerning_offset)
+                # Photoshop appears to limit tightening to the preceding
+                # advance (#531). Estimate it in the same 1/1000 em units.
+                if kerning < 0 and previous_char in GLYPH_ADVANCES:
+                    kerning = max(kerning, -GLYPH_ADVANCES[previous_char])
+                svg_utils.set_attribute(
+                    tspan, "dx", kerning / 1000 * kerning_reference_size
+                )
             elif text_setting.writing_direction == WritingDirection.VERTICAL_RL:
-                svg_utils.set_attribute(tspan, "dy", kerning_offset)
+                svg_utils.set_attribute(
+                    tspan, "dy", kerning / 1000 * kerning_reference_size
+                )
 
         # Apply the residual cross-axis scale when spans disagree on their scaling
         # and it could not be applied to the <text> element.

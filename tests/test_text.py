@@ -17,6 +17,7 @@ from psd_tools.psd.engine_data import String as EngineString
 from psd2svg import Diagnostic, Severity, SVGDocument
 from psd2svg.core import text as text_module
 from psd2svg.core.converter import Converter
+from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
 from psd2svg.core.text import (
     EM_BOX_DESCENT_RATIO,
     TextConverter,
@@ -1035,6 +1036,56 @@ def test_manual_kerning_uses_previous_mixed_font_size(
     assert float(runs["e"].attrib["dx"]) == pytest.approx(-0.25)
 
 
+def test_estimated_advances_cover_printable_ascii() -> None:
+    """The checked-in estimates must work without the source fonts."""
+    assert set(map(chr, range(32, 127))) <= GLYPH_ADVANCES.keys()
+    assert all(len(char) == 1 and width > 0 for char, width in GLYPH_ADVANCES.items())
+    assert "−" not in GLYPH_ADVANCES  # U+2212 regressed in validation.
+
+
+@pytest.mark.parametrize(
+    ("prefix", "kerning", "expected_dx"),
+    [
+        ("¥1,", -500, -5.24),  # 262/1000 of the preceding 20px em.
+        ("¥1,", -100, -2.0),
+        ("¥1,", 500, 10.0),
+        ("¥1,", 0, 0.0),
+        ("¥1@", -500, -10.0),
+        ("¥1日", -500, -10.0),
+        ("¥1i\u0301", -500, -10.0),  # Unknown cluster.
+        ("¥1’", -500, -5.18),
+    ],
+)
+def test_horizontal_kerning_after_narrow_characters(
+    monkeypatch: pytest.MonkeyPatch, prefix: str, kerning: int, expected_dx: float
+) -> None:
+    """Keep the last character and scaled size across empty runs."""
+    original_iter = TypeSetting.__iter__
+
+    def price(setting: TypeSetting) -> Iterator[Paragraph]:
+        paragraph = next(original_iter(setting))
+        paragraph.style = ParagraphSheet("", 0, {"Justification": Justification.CENTER})
+        data = paragraph.spans[0].style.style_sheet_data
+        before = StyleSheet("", dict(data, FontSize=25, HorizontalScale=0.8))
+        after = StyleSheet("", dict(data, FontSize=40, Kerning=kerning))
+        end = len(prefix)
+        paragraph.spans[:] = [
+            Span(0, end, prefix, before),
+            Span(end, end, "\r", after),
+            Span(end, end + 3, "000", after),
+        ]
+        yield paragraph
+
+    monkeypatch.setattr(TypeSetting, "__iter__", price)
+    svg = convert_psd_to_svg("texts/style-kerning-manual.psd")
+    assert svg.find('.//*[@text-anchor="middle"]') is not None
+    # Trailing tracking removal may split the final zero into its own span.
+    zeros = next(
+        node for node in svg.iter("tspan") if (node.text or "").startswith("0")
+    )
+    assert float(zeros.get("dx", "0")) == pytest.approx(expected_dx, abs=0.01)
+
+
 def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
     """Test that vertical manual kerning uses the same boundary semantics."""
     fixture = "texts/shapetype0-writingdirection2-baselinedirection1-justification0.psd"
@@ -1061,7 +1112,7 @@ def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
     ).font_size
 
     current_style_data = dict(source_span.style.style_sheet_data)
-    current_style_data.update(FontSize=100.0, VerticalScale=2.0, Kerning=-100)
+    current_style_data.update(FontSize=100.0, VerticalScale=2.0, Kerning=-500)
     current_span = Span(
         1,
         2,
@@ -1073,10 +1124,11 @@ def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
         paragraph_node,
         current_span,
         kerning_reference_size=previous_size,
+        previous_char=",",
     ).node
 
     assert "dx" not in tspan.attrib
-    assert float(tspan.attrib["dy"]) == pytest.approx(-5.0)
+    assert float(tspan.attrib["dy"]) == pytest.approx(-25.0)
 
 
 def test_manual_kerning_at_line_start_offsets_each_paragraph(

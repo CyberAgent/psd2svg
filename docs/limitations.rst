@@ -584,7 +584,11 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * Applies the font's built-in kerning tables without optical adjustments
 * Enables the OpenType ``palt`` feature for horizontal Japanese text and ``vpal``
   for vertical Japanese text when ``AutoKerning`` is enabled
-* Manual kerning adjustments from PSD files are preserved via SVG ``dx``/``dy`` attributes
+* Native SVG uses ``dx`` and ``dy`` for manual kerning. For horizontal text,
+  psd2svg limits negative adjustments after printable ASCII and selected
+  symbols to the preceding character's estimated advance. The estimate uses
+  median widths from 256 font families. Actual widths can differ, especially
+  for monospaced fonts, small caps and fonts with proportional alternates.
 
 The default resvg rasterizer does not interpret ``font-feature-settings``. The
 ``palt`` and ``vpal`` adjustments therefore take effect in browser-based output,
@@ -648,7 +652,7 @@ spacing throughout the text, it cannot selectively correct a final-glyph
   ``vpal``; Photoshop optical kerning remains outside the scope of this mapping
 * SVG 1.1: ``kerning="auto"`` attribute enables kerning (default)
 * SVG 2.0/CSS: ``font-kerning: auto`` property enables kerning (browser default)
-* Manual kerning from PSD is always preserved regardless of the kerning mode
+* The horizontal limit applies only between characters on the same line.
 
 **References:**
 
