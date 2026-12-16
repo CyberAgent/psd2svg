@@ -3202,12 +3202,50 @@ def test_blank_first_box_paragraph_keeps_styled_baseline(
     assert float(blank_tspan.attrib[axis]) == pytest.approx(expected_position, abs=0.01)
 
 
-@requires_arial
-def test_box_text_first_line_matches_photoshop() -> None:
-    """The explicit baseline keeps the first horizontal line at the PSD ink."""
-    psd = PSDImage.open(get_fixture("texts/paragraph-shapetype1-multiple.psd"))
-    rendered = SVGDocument.from_psd(psd).rasterize()
-    assert abs(_ink_row_tops(rendered)[0] - _ink_row_tops(psd.composite())[0]) <= 2
+_requires_georgia = pytest.mark.skipif(
+    not has_font("Georgia"), reason="Georgia font not installed"
+)
+
+
+# The box-* samples use Photoshop 27.11.0, 72 ppi and black "Hg" in a
+# 260 x 110 px box at (20, 20). Only Georgia at 72 px exceeds 2 px (issue #521).
+@pytest.mark.parametrize(
+    "fixture, max_offset",
+    [
+        pytest.param("paragraph-shapetype1-multiple", 2, marks=requires_arial),
+        pytest.param("box-ArialMT-32", 2, marks=requires_arial),
+        pytest.param("box-ArialMT-72", 2, marks=requires_arial),
+        pytest.param("box-Georgia-32", 2, marks=_requires_georgia),
+        # Both renderers measured +3 px. Allow 1 px for font and renderer variation.
+        pytest.param("box-Georgia-72", 4, marks=_requires_georgia),
+        pytest.param("box-NotoSansCJKjp-Regular-32", 2, marks=requires_noto_sans_cjk),
+        pytest.param("box-NotoSansCJKjp-Regular-72", 2, marks=requires_noto_sans_cjk),
+    ],
+)
+@pytest.mark.parametrize(
+    "rasterizer_factory",
+    [
+        pytest.param(ResvgRasterizer, id="resvg"),
+        pytest.param(PlaywrightRasterizer, id="chromium", marks=requires_playwright),
+    ],
+)
+def test_box_text_first_line_matches_photoshop(
+    fixture: str, max_offset: int, rasterizer_factory: type
+) -> None:
+    """Compare the first row of visible ink in native SVG and the PSD composite."""
+    psd = PSDImage.open(get_fixture(f"texts/{fixture}.psd"))
+    document = SVGDocument.from_psd(psd)
+    rasterizer = rasterizer_factory()
+    if isinstance(rasterizer, PlaywrightRasterizer):
+        # Chromium can silently substitute a font when a file URL is blocked.
+        with rasterizer:
+            rendered = rasterizer.from_string(document.tostring(embed_fonts=True))
+    else:
+        rendered = document.rasterize(rasterizer=rasterizer)
+
+    expected = _ink_row_tops(psd.composite())[0]
+    actual = _ink_row_tops(rendered)[0]
+    assert abs(actual - expected) <= max_offset
 
 
 @requires_arial

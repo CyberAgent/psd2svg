@@ -110,7 +110,7 @@ requires_hiragino_mincho_collection = pytest.mark.skipif(
 # That package downloads and extracts through an update-notifier hook that can
 # fail while apt still exits 0, so a missing font there means a broken runner,
 # not an inapplicable test.
-_CI_REQUIRED_FONTS = ("Arial", "Times New Roman")
+_CI_REQUIRED_FONTS = ("Arial", "Georgia", "Times New Roman")
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

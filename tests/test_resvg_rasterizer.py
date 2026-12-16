@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from psd2svg.core.font_utils import create_file_url
 from psd2svg.rasterizer import ResvgRasterizer
 
 
@@ -701,6 +702,15 @@ def test_rasterizer_reads_baseline_shift_only_from_tspan() -> None:
 
 class TestFontFilePathValidation:
     """Tests for font file path validation in ResvgRasterizer."""
+
+    @pytest.mark.parametrize(
+        "filename", ["日本語 font.otf", "Font (Bold).otf", "O'Neil.ttf"]
+    )
+    def test_extract_encoded_font_path(self, tmp_path: Path, filename: str) -> None:
+        font = tmp_path / filename
+        font.touch()
+        svg = f'src: url("{create_file_url(str(font))}")'
+        assert ResvgRasterizer._extract_font_file_paths(svg) == [str(font)]
 
     def test_extract_font_file_paths_valid(self, tmp_path: Path) -> None:
         """Test extraction of valid font file paths."""

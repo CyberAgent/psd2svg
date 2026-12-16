@@ -320,12 +320,14 @@ When ``enable_text=True`` (default), text layers are converted to native SVG ``<
   family has one, instead of shearing the specified face)
 * Character alignment against the ideographic character face, ``StyleRunAlignment``
   1 and 4 (`#440 <https://github.com/CyberAgent/psd2svg/issues/440>`_)
-* Character alignment and the first baseline of native bounding box text use
-  one em box descent for every face, the 88/12 box that Japanese faces are
-  drawn to, because conversion reads no font metrics; faces built to other
-  proportions are offset approximately. The first baseline also uses the
-  largest em in the entire first paragraph, which can differ from the first
-  rendered line when that paragraph wraps.
+* Character alignment assumes that 12% of the em box lies below the Roman
+  baseline for every font. Conversion does not read individual font metrics.
+* Native horizontal bounding box text places the first baseline 0.88 em
+  below the top of the recorded text bounds. Depending on the font,
+  the first line can sit a few pixels higher or lower than in Photoshop
+  (`#521 <https://github.com/CyberAgent/psd2svg/issues/521>`_).
+  The calculation uses the largest em in the first paragraph, which can
+  differ from the largest em on the first line when the paragraph wraps.
 
 **Text Warp Effects (Experimental):**
 

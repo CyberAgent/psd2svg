@@ -10,6 +10,7 @@ import os
 import re
 from io import BytesIO
 from typing import Union
+from urllib.request import url2pathname
 
 import resvg_py
 from PIL import Image
@@ -137,8 +138,16 @@ class ResvgRasterizer(BaseRasterizer):
 
         matches = pattern.findall(svg_content)
         for match in matches:
-            # Remove file:// prefix to get the actual path
-            font_path = match.replace("file://", "")
+            # Decode escaped characters and convert /C:/... to a Windows path.
+            try:
+                font_path = url2pathname(match.removeprefix("file://"))
+            except OSError:
+                logger.warning("Skipping invalid font URL: %s", match)
+                continue
+            if os.name == "nt":
+                # Older Python versions can duplicate the separator after
+                # the drive letter for URLs containing native backslashes.
+                font_path = os.path.normpath(font_path)
 
             # Validate file extension
             _, ext = os.path.splitext(font_path.lower())
