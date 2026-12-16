@@ -455,6 +455,38 @@ def test_live_near_horizontal_masked_line(rise: float, expected_tag: str) -> Non
         assert converter.create_shape(layer).tag == expected_tag
 
 
+def test_live_thick_line_aligned_gradient_matches_photoshop() -> None:
+    """Compare the fill inside the 30 px diagonal with Photoshop's saved composite."""
+    psd = PSDImage.open(get_fixture("shapes/line-gradient-aligned.psd"))
+    preview = psd.topil()
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGBA"), dtype=np.int16)
+    svg = SVGDocument.from_psd(psd).tostring()
+    assert "<path " in svg
+    rendered = np.asarray(ResvgRasterizer().from_string(svg).convert("RGBA"))
+
+    # Ignore antialiased edges. The grayscale ramp averages about 8 levels
+    # of error on the outline and 19 on the narrower centerline bounds.
+    opaque = reference[:, :, 3] == 255
+    assert np.abs(rendered[opaque, 0] - reference[opaque, 0]).mean() < 12
+
+
+@pytest.mark.parametrize("rise, tag", [(20, "path"), (120, "path"), (150, "line")])
+def test_live_thick_masked_line_matches_photoshop(rise: int, tag: str) -> None:
+    """A 30 px line spans 300 px horizontally, with a masked gap in the middle."""
+    psd = PSDImage.open(get_fixture(f"shapes/line-mask-rise-{rise}.psd"))
+    preview = psd.topil()
+    assert preview is not None
+    reference = np.asarray(preview.getchannel("A"), dtype=np.int16)
+    svg = SVGDocument.from_psd(psd).tostring()
+    assert f"<{tag} " in svg
+    rendered = np.asarray(ResvgRasterizer().from_string(svg).getchannel("A"))
+
+    # Allow isolated edge differences while catching clipping at the line ends.
+    diff = np.abs(rendered - reference)
+    assert np.count_nonzero(diff > 128) < 5
+
+
 def test_live_zero_length_line_keeps_outline() -> None:
     psdimage = PSDImage.open(get_fixture("shapes/line-1.psd"))
     layer = next(layer for layer in psdimage.descendants() if layer.kind == "shape")
