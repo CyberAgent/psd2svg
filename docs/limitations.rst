@@ -323,13 +323,11 @@ When ``enable_text=True`` (default), text layers are converted to native SVG ``<
 * Character alignment assumes that 12% of the em box lies below the Roman
   baseline for every font. Conversion does not read individual font metrics.
 * Native horizontal bounding box text places the first baseline 0.88 em
-  below the top of the recorded text bounds. In single-line ``Hg`` samples from
-  Photoshop 27.11.0, the top of the ink in resvg and Chromium was within
-  2 px of the Photoshop composite for Arial and Noto Sans CJK JP at 32
-  and 72 px. Georgia was within 2 px at 32 px but rendered 3 px lower at
-  72 px. The first baseline also uses the largest em in
-  the entire first paragraph, which can differ from the first rendered
-  line when that paragraph wraps.
+  below the top of the recorded text bounds. Depending on the font,
+  the first line can sit a few pixels higher or lower than in Photoshop
+  (`#521 <https://github.com/CyberAgent/psd2svg/issues/521>`_).
+  The calculation uses the largest em in the first paragraph, which can
+  differ from the largest em on the first line when the paragraph wraps.
 
 **Text Warp Effects (Experimental):**
 

@@ -3216,7 +3216,8 @@ _requires_georgia = pytest.mark.skipif(
         pytest.param("box-ArialMT-32", 2, marks=requires_arial),
         pytest.param("box-ArialMT-72", 2, marks=requires_arial),
         pytest.param("box-Georgia-32", 2, marks=_requires_georgia),
-        pytest.param("box-Georgia-72", 3, marks=_requires_georgia),
+        # Both renderers measured +3 px. Allow 1 px for font and renderer variation.
+        pytest.param("box-Georgia-72", 4, marks=_requires_georgia),
         pytest.param("box-NotoSansCJKjp-Regular-32", 2, marks=requires_noto_sans_cjk),
         pytest.param("box-NotoSansCJKjp-Regular-72", 2, marks=requires_noto_sans_cjk),
     ],
