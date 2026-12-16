@@ -129,7 +129,7 @@ uv run ruff check src/ tests/
 uv run ruff format src/ tests/
 ```
 
-See [CLAUDE.md](CLAUDE.md) for detailed development instructions.
+See [AGENTS.md](AGENTS.md) for detailed development instructions.
 
 ## License
 

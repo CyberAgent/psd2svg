@@ -40,8 +40,8 @@ Quick Reference
 ~~~~~~~~~~~~~~~
 
 For a quick command reference, git workflow, and development philosophy,
-see the ``CLAUDE.md`` file in the repository root. This file provides
-essential guidance for AI-assisted development with Claude Code.
+see the ``AGENTS.md`` file in the repository root. This file provides
+essential guidance for AI-assisted development.
 
 Development Commands
 --------------------
