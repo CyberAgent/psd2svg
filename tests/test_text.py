@@ -1049,10 +1049,12 @@ def test_estimated_advances_cover_printable_ascii() -> None:
     ("char", "saved", "expected"),
     [
         (",", None, 262),
-        (",", 162, 262),
-        (",", 362, 262),
-        (",", 161.9, 161.9),
-        (",", 362.1, 362.1),
+        (",", 277.8, 277.8),
+        (",", 600.1, 600.1),  # Courier New exceeds twice the median.
+        (",", 0, 262),
+        (",", -1, 262),
+        (",", math.inf, 262),
+        (",", math.nan, 262),
         ("漢", 1000, 1000),
         ("漢", None, None),
     ],
@@ -1118,63 +1120,46 @@ def test_manual_kerning_cross_checks_photoshop_advances() -> None:
     composite = psd.topil()
     assert composite is not None
     left = _red_w_positions(composite, len(lines))
-    # Each pair gives the Photoshop limit and the maximum SVG error in px.
-    # Allow 1 px for raster rounding, plus the median approximation where
-    # needed. Arial i differs most (26 px median vs 22.22 px saved).
-    cases = [
-        (27.78, 2),  # comma
-        (27.78, 2.5),  # period
-        (22.22, 4),  # i
-        (66.7, 2),  # A
-        (17.78, 2),  # negative tracking
-        (27.78, 2),  # positive tracking
-        (60.01, 1),  # Courier New
-        (11.11, 1),  # scaled comma
-    ]
-    for i, (limit, tolerance) in enumerate(cases):
-        base = 3 * i
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    setting = TypeSetting(layer._data)
+    records = saved_lines(psd, layer, setting)
+    assert records is not None
+    widths = _saved_widths(records, setting.text)
+    # Each row is a two-character pair followed by a carriage return.
+    for base in range(0, 24, 3):
         assert offsets[base] == 0
         for row, amount in enumerate((50, 100), start=base + 1):
-            shift = left[row] - left[base]
-            assert shift == pytest.approx(-min(amount, limit), abs=1)
-            assert offsets[row] == pytest.approx(shift, abs=tolerance)
-    assert offsets[1:3] == [-26.2, -26.2]  # Arial comma
-    assert offsets[4:6] == [-25.9, -25.9]  # Period
-    assert offsets[7:9] == [-26, -26]  # i
-    assert offsets[10:12] == [-50, -68.3]  # A
-    assert offsets[13:15] == [-16.2, -16.2]  # Tracking -100
-    assert offsets[16:18] == [-26.2, -26.2]  # Tracking +200
-    assert offsets[19:21] == [-50, -60.01]  # Courier New comma
-    # The 50px comma has horizontal scale 80% and vertical scale 50%.
-    assert offsets[22:24] == [-10.48, -10.48]
+            advance = widths[3 * row + 1]
+            assert advance is not None
+            if base == 12:  # Tracking -100 at 100 px. Positive tracking stays.
+                advance -= 10
+            elif base == 21:  # 50 px comma, horizontal 80%, vertical 50%.
+                advance *= 0.8 / 0.5
+            assert offsets[row] == pytest.approx(-min(amount, advance), abs=0.01)
+            # The saved composite measures ink positions in whole pixels.
+            assert offsets[row] == pytest.approx(left[row] - left[base], abs=1)
     assert offsets[24] == 50  # Positive kerning
 
 
 @requires_playwright
 @pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
 def test_kerning_after_font_substitution() -> None:
-    """Compare median and saved offsets after replacing Arial in the SVG."""
-    psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
-    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
-    setting = TypeSetting(layer._data)
-    records = saved_lines(psd, layer, setting)
-    assert records is not None
-    # Third iW row, kerning -1000. At 100 px the limit is the full i advance.
-    start = setting.text.rindex("iW")
-    saved = _saved_widths(records, setting.text)[start + 1]
-    assert saved is not None and saved == pytest.approx(22.22, abs=0.01)
-    converter = Converter(psd)
-    converter.build()
-    control, _, converted = converter.svg.findall(".//text/tspan")[6:9]
-    saved_only = deepcopy(converted)
-    saved_only[0].set("dx", str(-saved))
+    """Changing the SVG font leaves dx tied to the original Photoshop font."""
+    source = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    target = PSDImage.open(get_fixture("texts/kerning-times.psd"))
+    arial = Converter(source)
+    arial.build()
+    times = Converter(target)
+    times.build()
+    control, _, substituted = arial.svg.findall(".//text/tspan")[6:9]
+    native = times.svg.findall(".//text/tspan")[2]
 
-    # Preserve the converted runs and replace only the font and row positions.
+    # Compare the same Times New Roman glyphs with offsets from the two PSDs.
     svg = ET.Element(
         "svg", xmlns="http://www.w3.org/2000/svg", width="185", height="360"
     )
     text = ET.SubElement(svg, "text")
-    for i, line in enumerate((control, converted, saved_only)):
+    for i, line in enumerate((control, substituted, native)):
         assert line.text == "i" and line[0].text == "W"
         line.set("font-family", "Times New Roman")
         line.attrib.pop("dy", None)
@@ -1182,19 +1167,20 @@ def test_kerning_after_font_substitution() -> None:
         text.append(line)
     with PlaywrightRasterizer() as rasterizer:
         rendered = rasterizer.from_string(ET.tostring(svg, encoding="unicode"))
-    zero, median, original = _red_w_positions(rendered, 3)
+    zero, replaced, original = _red_w_positions(rendered, 3)
 
-    target = PSDImage.open(get_fixture("texts/kerning-times.psd")).topil()
-    assert target is not None
-    left = _red_w_positions(target, 3)
-    expected = left[2] - left[0]
-    assert expected == -28
-    assert median - zero == pytest.approx(expected, abs=3)
-    assert abs(median - zero - expected) < abs(original - zero - expected)
+    for psd, rows, start, position in (
+        (source, 26, 6, replaced),
+        (target, 3, 0, original),
+    ):
+        composite = psd.topil()
+        assert composite is not None
+        left = _red_w_positions(composite, rows)
+        assert position - zero == pytest.approx(left[start + 2] - left[start], abs=1)
 
 
 @pytest.mark.parametrize(
-    "case", ["missing", "stale", "counts", "offset", "nan", "decreasing"]
+    "case", ["missing", "stale", "counts", "offset", "nan", "zero", "decreasing"]
 )
 def test_manual_kerning_without_reliable_advances(case: str) -> None:
     """Use the median when the saved advance is unavailable or invalid."""
@@ -1215,6 +1201,8 @@ def test_manual_kerning_without_reliable_advances(case: str) -> None:
             segment["15"]["2"] = Integer(2)
         elif case == "offset":
             segment["16"] = Integer(1)
+        elif case == "zero":
+            segment["15"]["7"]["7"][0] = Float(0.0)
         elif case == "nan":
             segment["15"]["7"]["7"][0] = Float(float("nan"))
         else:

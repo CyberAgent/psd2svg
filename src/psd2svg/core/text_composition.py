@@ -64,18 +64,11 @@ def saved_lines(
         return None
 
 
-# Allow ordinary variation between families, but preserve outliers such as
-# a fixed-width comma. Both advances are in thousandths of an em.
-_ADVANCE_TOLERANCE = 100
-
-
 def _kerning_advance(char: str, saved: float | None) -> float | None:
-    median = GLYPH_ADVANCES.get(char)
-    if median is None or (
-        saved is not None and abs(saved - median) > _ADVANCE_TOLERANCE
-    ):
+    """Prefer Photoshop's advance in thousandths of an em for the source font."""
+    if saved is not None and math.isfinite(saved) and saved > 0:
         return saved
-    return median
+    return GLYPH_ADVANCES.get(char)
 
 
 def manual_kerning_limits(
