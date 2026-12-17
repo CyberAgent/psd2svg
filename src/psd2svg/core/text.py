@@ -38,7 +38,7 @@ from psd_tools.api import layers
 from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
-from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
+from psd2svg.core.text_composition import manual_kerning_limits
 from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
     FontBaseline,
@@ -952,7 +952,7 @@ class TextConverter(ConverterProtocol):
                 "breaks but does not wrap automatically, so lines Photoshop "
                 "wrapped to fit the box run on.",
             )
-        return self._create_native_svg_text(text_setting)
+        return self._create_native_svg_text(text_setting, layer)
 
     def _create_text_path_node(
         self,
@@ -990,11 +990,14 @@ class TextConverter(ConverterProtocol):
         )
         return text_path_node, warp_path
 
-    def _create_native_svg_text(self, text_setting: TypeSetting) -> ET.Element:
+    def _create_native_svg_text(
+        self, text_setting: TypeSetting, layer: layers.TypeLayer
+    ) -> ET.Element:
         """Create native SVG <text> element (current implementation).
 
         Args:
             text_setting: TypeSetting object with text data.
+            layer: Source layer for matching the saved Photoshop composition.
 
         Returns:
             text element with nested tspan elements.
@@ -1014,6 +1017,9 @@ class TextConverter(ConverterProtocol):
         paragraphs = [line for line, _ in native_lines]
         if not paragraphs:
             return self.create_node("text")
+        kerning_limits = manual_kerning_limits(
+            self.psd, layer, text_setting, paragraphs
+        )
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -1155,7 +1161,6 @@ class TextConverter(ConverterProtocol):
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
                 previous_font_size: float | None = None
-                previous_char = ""
                 final_span: EmittedSpan | None = None
                 alignment_reference_size = self._alignment_reference_size(
                     paragraph, text_setting
@@ -1168,16 +1173,13 @@ class TextConverter(ConverterProtocol):
                         paragraph_origin=(origin_x, origin_y),
                         text_element_scale=text_element_scale,
                         kerning_reference_size=previous_font_size,
-                        previous_char=previous_char,
+                        kerning_limit=kerning_limits.get(span.start),
                         alignment_reference_size=alignment_reference_size,
                     )
                     # Manual kerning belongs to the boundary before the current
                     # character. Empty and carriage-return-only runs do not create
                     # such a boundary and must not replace the preceding size.
-                    if drawn := span.text.strip("\r"):
-                        previous_char = drawn[-1]
-                        if span.style.font_caps == FontCaps.ALL_CAPS:
-                            previous_char = previous_char.upper()
+                    if span.text.strip("\r"):
                         previous_font_size = emitted.font_size
                         final_span = emitted
                 # SVG counts tracking after the last character in the line's
@@ -1679,7 +1681,7 @@ class TextConverter(ConverterProtocol):
         text_element_scale: float | None = None,
         kerning_reference_size: float | None = None,
         alignment_reference_size: float | None = None,
-        previous_char: str = "",
+        kerning_limit: float | None = None,
     ) -> EmittedSpan:
         """Add a text span to the paragraph node.
 
@@ -1693,10 +1695,11 @@ class TextConverter(ConverterProtocol):
                 ``<text>`` element by :meth:`_apply_text_element_scaling`, if any.
             kerning_reference_size: Emitted font size of the preceding drawable
                 character, or None at a paragraph boundary.
-            previous_char: Last character drawn on this line, if any.
             alignment_reference_size: Largest em box in the paragraph, which
                 character alignment aligns this span to, or None to leave the
                 span where SVG puts it.
+            kerning_limit: Maximum tightening in thousandths of the preceding
+                character's em, if known.
 
         Returns:
             The emitted ``<tspan>`` with the metrics later spans and the
@@ -1864,12 +1867,10 @@ class TextConverter(ConverterProtocol):
             and kerning_reference_size is not None
             and span.text.strip("\r")
         ):
-            kerning = style.kerning
+            kerning: float = style.kerning
             if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
-                # Photoshop appears to limit tightening to the preceding
-                # advance (#531). Estimate it in the same 1/1000 em units.
-                if kerning < 0 and previous_char in GLYPH_ADVANCES:
-                    kerning = max(kerning, -GLYPH_ADVANCES[previous_char])
+                if kerning < 0 and kerning_limit is not None:
+                    kerning = max(kerning, -kerning_limit)
                 svg_utils.set_attribute(
                     tspan, "dx", kerning / 1000 * kerning_reference_size
                 )

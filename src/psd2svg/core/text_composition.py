@@ -1,0 +1,176 @@
+"""Read optional Photoshop composition records from document-level Txt2."""
+
+import math
+import unicodedata
+
+from psd_tools import PSDImage
+from psd_tools.api.layers import TypeLayer
+from psd_tools.constants import Tag
+from psd_tools.psd.engine_data import List as EngineList
+
+from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
+from psd2svg.core.typesetting import (
+    FontBaseline,
+    FontCaps,
+    Paragraph,
+    ShapeType,
+    StyleSheet,
+    TypeSetting,
+    WritingDirection,
+)
+
+
+def saved_lines(
+    psd: PSDImage, layer: TypeLayer, setting: TypeSetting
+) -> EngineList | None:
+    """Find a single matching horizontal frame. Numeric keys are inferred."""
+    if (
+        psd.tagged_blocks is None
+        or setting.writing_direction != WritingDirection.HORIZONTAL_TB
+        or setting.has_warp()
+    ):
+        return None
+    try:
+        data = psd.tagged_blocks.get_data(Tag.TEXT_ENGINE_DATA)
+        if data is None:
+            return None
+        index = int(layer._data.text_data[b"TextIndex"])
+        if index < 0:
+            return None
+        story = data["1"]["1"][index]
+        text = setting.text
+        if story["0"]["0"].value != text or "\x03" in text:
+            return None
+        # Txt2 offsets count UTF-16 units. Require Python indices to agree.
+        if not text or max(text) > "\uffff":
+            return None
+        (frame,) = story["1"]["2"]
+        for kind in ("PC", "F", "R"):
+            if frame["99"] != kind:
+                return None
+            (frame,) = frame["6"]
+        if frame["99"] != "R":
+            return None
+        if setting.shape_type == ShapeType.BOUNDING_BOX:
+            left, top, right, bottom = map(float, frame["1"])
+            bounds = setting.box_bounds
+            if not (
+                math.isclose(right - left, bounds.width, abs_tol=0.01)
+                and math.isclose(bottom - top, bounds.height, abs_tol=0.01)
+            ):
+                return None
+        return frame["6"]
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+# Allow ordinary variation between families, but preserve outliers such as
+# a fixed-width comma. Both advances are in thousandths of an em.
+_ADVANCE_TOLERANCE = 100
+
+
+def _kerning_advance(char: str, saved: float | None) -> float | None:
+    median = GLYPH_ADVANCES.get(char)
+    if median is None or (
+        saved is not None and abs(saved - median) > _ADVANCE_TOLERANCE
+    ):
+        return saved
+    return median
+
+
+def manual_kerning_limits(
+    psd: PSDImage, layer: TypeLayer, setting: TypeSetting, paragraphs: list[Paragraph]
+) -> dict[int, float]:
+    """Map negative kerning boundaries to maximum tightening in 1/1000 em."""
+    if (
+        setting.writing_direction != WritingDirection.HORIZONTAL_TB
+        or setting.has_warp()
+    ):
+        return {}
+    preceding: dict[int, StyleSheet] = {}
+    for paragraph in paragraphs:
+        previous = None
+        for span in paragraph:
+            if not span.text.strip("\r"):
+                continue
+            if (
+                previous is not None
+                and previous.end == span.start
+                and span.style.kerning < 0
+                and previous.style.font_baseline == FontBaseline.ROMAN
+            ):
+                preceding[span.start] = previous.style
+            previous = span
+    if not preceding:
+        return {}
+    records = saved_lines(psd, layer, setting)
+    text = setting.text
+    widths = _saved_widths(records, text) if records is not None else {}
+    limits: dict[int, float] = {}
+    for offset, style in preceding.items():
+        if not 0 < offset < len(text):
+            continue
+        # A known wrap or ambiguous cluster is unsafe even for the table.
+        if offset in widths and widths[offset] is None:
+            continue
+        width = widths.get(offset)
+        # Txt2 uses the vertical em. The emitted horizontal em applies
+        # HorizontalScale once when the limit becomes dx.
+        em = style.font_size * style.vertical_scale
+        saved = width / em * 1000 if width and math.isfinite(em) and em > 0 else None
+        char = text[offset - 1]
+        if style.font_caps == FontCaps.ALL_CAPS:
+            char = char.upper()
+        advance = _kerning_advance(char, saved)
+        if advance is not None:
+            limits[offset] = max(0.0, advance + min(0, style.tracking))
+    return limits
+
+
+def _saved_widths(records: EngineList, text: str) -> dict[int, float | None]:
+    """Map source boundaries to raw preceding widths, or None for unsafe pairs."""
+    widths: dict[int, float | None] = {}
+    end = 0
+    try:
+        for line in records:
+            if line["99"] != "L":
+                return {}
+            for segment in line["6"]:
+                start = end
+                if (
+                    segment["99"] != "S"
+                    or int(segment.get("16", segment.get("20"))) != start
+                ):
+                    return {}
+                counts = segment["15"]
+                length = int(counts["0"])
+                end += length
+                if length <= 0 or end > len(text):
+                    return {}
+                # Ligatures and inserted hyphens can break the source-to-glyph map.
+                metrics = counts["7"]
+                ends = metrics["7"]
+                if not (length == int(counts["2"]) == int(metrics["1"]) == len(ends)):
+                    continue
+                if any(
+                    unicodedata.bidirectional(c) in {"R", "AL", "AN"}
+                    or unicodedata.category(c) in {"Mn", "Mc", "Me", "Cf"}
+                    for c in text[start:end]
+                ):
+                    for offset in range(start + 1, end + 1):
+                        widths[offset] = None
+                    continue
+                # The array stores cumulative widths before tracking and
+                # manual kerning. Its origin resets for each segment.
+                last = 0.0
+                for offset, value in enumerate(ends, start + 1):
+                    current = float(value)
+                    if not math.isfinite(current) or current < last:
+                        return {}
+                    widths[offset] = current - last
+                    last = current
+            # A saved wrap is not a pair across the two lines.
+            widths[end] = None
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return {}
+    return widths

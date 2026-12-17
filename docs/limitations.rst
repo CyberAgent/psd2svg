@@ -585,10 +585,16 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * Enables the OpenType ``palt`` feature for horizontal Japanese text and ``vpal``
   for vertical Japanese text when ``AutoKerning`` is enabled
 * Native SVG uses ``dx`` and ``dy`` for manual kerning. For horizontal text,
-  psd2svg limits negative adjustments after printable ASCII and selected
-  symbols to the preceding character's estimated advance. The estimate uses
-  median widths from 256 font families. Actual widths can differ, especially
-  for monospaced fonts, small caps and fonts with proportional alternates.
+  psd2svg limits negative kerning using the preceding character's median
+  advance across font families. If Photoshop's saved ``Txt2`` advance differs
+  by more than 0.1 em, psd2svg uses that advance instead. This preserves
+  unusual widths such as punctuation in monospaced fonts. Negative tracking
+  reduces the available advance. Positive tracking remains after kerning.
+* When only one advance is available, psd2svg uses it. When neither is
+  available, it keeps the original kerning. The resulting SVG offset is
+  fixed at conversion time and may differ from Photoshop after a font change.
+  The ``foreignObject`` path (``text_wrapping_mode=1`` for box text) does
+  not apply this limit.
 
 The default resvg rasterizer does not interpret ``font-feature-settings``. The
 ``palt`` and ``vpal`` adjustments therefore take effect in browser-based output,
