@@ -128,8 +128,12 @@ Controls how bounding box text is rendered. Requires: ``from psd2svg.core.text i
 
 **Modes:**
 
-* **NONE (default):** Native SVG ``<text>`` elements (no wrapping, best compatibility)
+* **NONE (default):** Native SVG ``<text>`` elements with fixed line positions
 * **FOREIGN_OBJECT:** Uses ``<foreignObject>`` with HTML for wrapping (experimental, not supported by ResvgRasterizer)
+
+In native SVG, supported single-column horizontal text boxes use Photoshop's
+saved automatic breaks and baseline positions. Each visible line has its own
+position. Without usable line ranges, only explicit breaks are preserved.
 
 In ``FOREIGN_OBJECT`` mode, a supported horizontal text box with saved
 automatic breaks uses one XHTML ``<p>`` per paragraph and ``<br>`` at each
@@ -161,7 +165,7 @@ See :doc:`limitations` for layout and browser restrictions.
 
 **Limitation:** ``<foreignObject>`` is not supported by ResvgRasterizer, only works in browsers
 
-**Recommendation:** Use default (NONE) unless you specifically need wrapping and target browsers only
+**Recommendation:** Use default (NONE) unless you need browser reflow when saved breaks are unavailable
 
 **Paragraph Formatting Support:**
 
