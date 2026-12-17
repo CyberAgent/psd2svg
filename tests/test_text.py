@@ -1080,6 +1080,28 @@ def test_saved_widths_difference_cumulative_advances() -> None:
 _KERNING_FIXTURE = "texts/kerning-advances.psd"
 
 
+def _red_w_positions(image: Image.Image, rows: int) -> list[int]:
+    # Each fixture uses 120 px leading and a full band per line.
+    assert image.height == 120 * rows
+    pixels = np.asarray(image, dtype=np.int16)
+    return [
+        int(min(np.nonzero(row[:, :, 0] - row[:, :, 1] > 100)[1]))
+        for row in np.split(pixels, rows)
+    ]
+
+
+def test_point_text_saved_advances() -> None:
+    psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    setting = TypeSetting(layer._data)
+    assert setting.shape_type == ShapeType.POINT
+    records = saved_lines(psd, layer, setting)
+    assert records is not None and len(records) == 26
+    widths = _saved_widths(records, setting.text)
+    assert widths[1] == pytest.approx(27.78, abs=0.01)  # Arial comma
+    assert widths[55] == pytest.approx(60.01, abs=0.01)  # Courier New comma
+
+
 def test_manual_kerning_cross_checks_photoshop_advances() -> None:
     """Each triplet in the Photoshop 2026 fixture uses 0, -500 and -1000."""
     psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
@@ -1095,17 +1117,27 @@ def test_manual_kerning_cross_checks_photoshop_advances() -> None:
     # composite, so overlapping ink does not affect the measured shift.
     composite = psd.topil()
     assert composite is not None
-    pixels = np.asarray(composite, dtype=np.int16)
-    left = [
-        int(min(np.nonzero(row[:, :, 0] - row[:, :, 1] > 100)[1]))
-        for row in np.split(pixels, len(lines))
+    left = _red_w_positions(composite, len(lines))
+    # Each pair gives the Photoshop limit and the maximum SVG error in px.
+    # Allow 1 px for raster rounding, plus the median approximation where
+    # needed. Arial i differs most (26 px median vs 22.22 px saved).
+    cases = [
+        (27.78, 2),  # comma
+        (27.78, 2.5),  # period
+        (22.22, 4),  # i
+        (66.7, 2),  # A
+        (17.78, 2),  # negative tracking
+        (27.78, 2),  # positive tracking
+        (60.01, 1),  # Courier New
+        (11.11, 1),  # scaled comma
     ]
-    # Check the measured Photoshop shifts independently of the SVG estimates.
-    for i, limit in enumerate([27.78, 27.78, 22.22, 66.7, 17.78, 27.78, 60.01, 11.11]):
-        for j, amount in enumerate([50, 100], start=1):
-            assert left[3 * i + j] - left[3 * i] == pytest.approx(
-                -min(amount, limit), abs=1
-            )
+    for i, (limit, tolerance) in enumerate(cases):
+        base = 3 * i
+        assert offsets[base] == 0
+        for row, amount in enumerate((50, 100), start=base + 1):
+            shift = left[row] - left[base]
+            assert shift == pytest.approx(-min(amount, limit), abs=1)
+            assert offsets[row] == pytest.approx(shift, abs=tolerance)
     assert offsets[1:3] == [-26.2, -26.2]  # Arial comma
     assert offsets[4:6] == [-25.9, -25.9]  # Period
     assert offsets[7:9] == [-26, -26]  # i
@@ -1116,6 +1148,49 @@ def test_manual_kerning_cross_checks_photoshop_advances() -> None:
     # The 50px comma has horizontal scale 80% and vertical scale 50%.
     assert offsets[22:24] == [-10.48, -10.48]
     assert offsets[24] == 50  # Positive kerning
+
+
+@requires_playwright
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_kerning_after_font_substitution() -> None:
+    """Compare median and saved offsets after replacing Arial in the SVG."""
+    psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    setting = TypeSetting(layer._data)
+    records = saved_lines(psd, layer, setting)
+    assert records is not None
+    # Third iW row, kerning -1000. At 100 px the limit is the full i advance.
+    start = setting.text.rindex("iW")
+    saved = _saved_widths(records, setting.text)[start + 1]
+    assert saved is not None and saved == pytest.approx(22.22, abs=0.01)
+    converter = Converter(psd)
+    converter.build()
+    control, _, converted = converter.svg.findall(".//text/tspan")[6:9]
+    saved_only = deepcopy(converted)
+    saved_only[0].set("dx", str(-saved))
+
+    # Preserve the converted runs and replace only the font and row positions.
+    svg = ET.Element(
+        "svg", xmlns="http://www.w3.org/2000/svg", width="185", height="360"
+    )
+    text = ET.SubElement(svg, "text")
+    for i, line in enumerate((control, converted, saved_only)):
+        assert line.text == "i" and line[0].text == "W"
+        line.set("font-family", "Times New Roman")
+        line.attrib.pop("dy", None)
+        line.set("y", str(85 + i * 120))
+        text.append(line)
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = rasterizer.from_string(ET.tostring(svg, encoding="unicode"))
+    zero, median, original = _red_w_positions(rendered, 3)
+
+    target = PSDImage.open(get_fixture("texts/kerning-times.psd")).topil()
+    assert target is not None
+    left = _red_w_positions(target, 3)
+    expected = left[2] - left[0]
+    assert expected == -28
+    assert median - zero == pytest.approx(expected, abs=3)
+    assert abs(median - zero - expected) < abs(original - zero - expected)
 
 
 @pytest.mark.parametrize(

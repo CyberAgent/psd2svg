@@ -593,6 +593,9 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * When only one advance is available, psd2svg uses it. When neither is
   available, it keeps the original kerning. The resulting SVG offset is
   fixed at conversion time and may differ from Photoshop after a font change.
+  For example, a median advance may be less accurate with the original
+  font but closer after substitution. If the preceding character is
+  superscript or subscript, psd2svg leaves the kerning unchanged.
   The ``foreignObject`` path (``text_wrapping_mode=1`` for box text) does
   not apply this limit.
 
