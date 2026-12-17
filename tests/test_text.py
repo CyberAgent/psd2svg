@@ -1097,7 +1097,7 @@ def test_manual_kerning_cross_checks_photoshop_advances() -> None:
     assert composite is not None
     pixels = np.asarray(composite, dtype=np.int16)
     left = [
-        int(np.nonzero(row[:, :, 0] - row[:, :, 1] > 100)[1].min())
+        int(min(np.nonzero(row[:, :, 0] - row[:, :, 1] > 100)[1]))
         for row in np.split(pixels, len(lines))
     ]
     # Check the measured Photoshop shifts independently of the SVG estimates.
