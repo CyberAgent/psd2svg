@@ -1,18 +1,15 @@
 """Read composed horizontal box lines from Photoshop's document-level Txt2."""
 
-import math
-
 from psd_tools import PSDImage
 from psd_tools.api.layers import TypeLayer
-from psd_tools.constants import Tag
 from psd_tools.psd.engine_data import List as EngineList
 
+from psd2svg.core.text_composition import saved_lines
 from psd2svg.core.typesetting import (
     Paragraph,
     ShapeType,
     Span,
     TypeSetting,
-    WritingDirection,
 )
 
 
@@ -24,45 +21,13 @@ def saved_wraps(
     Txt2 is optional. Its numeric keys are inferred from Photoshop files, so
     reject an unfamiliar or inconsistent layout as a whole before rendering.
     """
-    if (
-        setting.shape_type != ShapeType.BOUNDING_BOX
-        or setting.writing_direction != WritingDirection.HORIZONTAL_TB
-        or setting.has_warp()
-    ):
+    if setting.shape_type != ShapeType.BOUNDING_BOX:
         return []
-    if psd.tagged_blocks is None:
+    records = saved_lines(psd, layer, setting)
+    if records is None:
         return []
     try:
-        data = psd.tagged_blocks.get_data(Tag.TEXT_ENGINE_DATA)
-        if data is None:
-            return []
-        index = int(layer._data.text_data[b"TextIndex"])
-        if index < 0:
-            return []
-        story = data["1"]["1"][index]
-        text = setting.text
-        if story["0"]["0"].value != text or "\x03" in text:
-            return []
-        # The offsets are UTF-16 units. TypeSetting currently slices style
-        # ranges by Python index, so only use them when the units agree.
-        if not text or max(text) > "\uffff":
-            return []
-        # One frame and one column. Do not concatenate unrelated regions.
-        (frame,) = story["1"]["2"]
-        for kind in ("PC", "F", "R"):
-            if frame["99"] != kind:
-                return []
-            (frame,) = frame["6"]
-        if frame["99"] != "R":
-            return []
-        left, top, right, bottom = map(float, frame["1"])
-        bounds = setting.box_bounds
-        if not (
-            math.isclose(right - left, bounds.width, abs_tol=0.01)
-            and math.isclose(bottom - top, bounds.height, abs_tol=0.01)
-        ):
-            return []
-        return _split_lines(frame["6"], text, paragraphs)
+        return _split_lines(records, setting.text, paragraphs)
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
         return []
 

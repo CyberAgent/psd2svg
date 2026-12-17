@@ -10,6 +10,7 @@ import pytest
 from PIL import Image, ImageFilter
 from psd_tools import PSDImage
 from psd_tools.api.layers import TypeLayer
+from psd_tools.constants import Tag
 from psd_tools.psd.descriptor import String as DescriptorString
 from psd_tools.psd.engine_data import Float, Integer
 from psd_tools.psd.engine_data import String as EngineString
@@ -17,6 +18,7 @@ from psd_tools.psd.engine_data import String as EngineString
 from psd2svg import Diagnostic, Severity, SVGDocument
 from psd2svg.core import text as text_module
 from psd2svg.core.converter import Converter
+from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
 from psd2svg.core.text import (
     EM_BOX_DESCENT_RATIO,
     TextConverter,
@@ -26,6 +28,7 @@ from psd2svg.core.text import (
     _default_em_fraction,
     _isolate_trailing_letter_spacing,
 )
+from psd2svg.core.text_composition import _kerning_advance, _saved_widths, saved_lines
 from psd2svg.core.typesetting import (
     FontBaseline,
     Justification,
@@ -1035,6 +1038,182 @@ def test_manual_kerning_uses_previous_mixed_font_size(
     assert float(runs["e"].attrib["dx"]) == pytest.approx(-0.25)
 
 
+def test_estimated_advances_cover_printable_ascii() -> None:
+    """The checked-in estimates must work without the source fonts."""
+    assert set(map(chr, range(32, 127))) <= GLYPH_ADVANCES.keys()
+    assert all(len(char) == 1 and width > 0 for char, width in GLYPH_ADVANCES.items())
+    assert "−" not in GLYPH_ADVANCES  # U+2212 regressed in validation.
+
+
+@pytest.mark.parametrize(
+    ("char", "saved", "expected"),
+    [
+        (",", None, 262),
+        (",", 277.8, 277.8),
+        (",", 600.1, 600.1),  # Courier New exceeds twice the median.
+        (",", 0, 262),
+        (",", -1, 262),
+        (",", math.inf, 262),
+        (",", math.nan, 262),
+        ("漢", 1000, 1000),
+        ("漢", None, None),
+    ],
+)
+def test_kerning_advance(
+    char: str, saved: float | None, expected: float | None
+) -> None:
+    assert _kerning_advance(char, saved) == expected
+
+
+def test_saved_widths_difference_cumulative_advances() -> None:
+    """Read the legacy segment offsets and the last glyph of a multi-letter run."""
+    psd = PSDImage.open(get_fixture("texts/style-kerning-manual.psd"))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    setting = TypeSetting(layer._data)
+    records = saved_lines(psd, layer, setting)
+    assert records is not None
+    widths = _saved_widths(records, setting.text)
+    # In the second "Lorem Ipsum", the run before p contains both space and I.
+    assert setting.text[17:20] == " Ip"
+    assert widths[19] == pytest.approx(108.48438 - 99.59375)
+    assert widths[15] == pytest.approx(46.25 - 35.59375)
+
+
+_KERNING_FIXTURE = "texts/kerning-advances.psd"
+
+
+def _red_w_positions(image: Image.Image, rows: int) -> list[int]:
+    # Each fixture uses 120 px leading and a full band per line.
+    assert image.height == 120 * rows
+    pixels = np.asarray(image, dtype=np.int16)
+    return [
+        int(min(np.nonzero(row[:, :, 0] - row[:, :, 1] > 100)[1]))
+        for row in np.split(pixels, rows)
+    ]
+
+
+def test_point_text_saved_advances() -> None:
+    psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    setting = TypeSetting(layer._data)
+    assert setting.shape_type == ShapeType.POINT
+    records = saved_lines(psd, layer, setting)
+    assert records is not None and len(records) == 26
+    widths = _saved_widths(records, setting.text)
+    assert widths[1] == pytest.approx(27.78, abs=0.01)  # Arial comma
+    assert widths[55] == pytest.approx(60.01, abs=0.01)  # Courier New comma
+
+
+def test_manual_kerning_cross_checks_photoshop_advances() -> None:
+    """Each triplet in the Photoshop 2026 fixture uses 0, -500 and -1000."""
+    psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    converter = Converter(psd)
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert len(lines) == 26
+    offsets = [
+        float(next(n for n in line.iter() if n.text == "W").get("dx", "0"))
+        for line in lines
+    ]
+    # The red W is isolated from the black preceding glyph in the saved
+    # composite, so overlapping ink does not affect the measured shift.
+    composite = psd.topil()
+    assert composite is not None
+    left = _red_w_positions(composite, len(lines))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    setting = TypeSetting(layer._data)
+    records = saved_lines(psd, layer, setting)
+    assert records is not None
+    widths = _saved_widths(records, setting.text)
+    # Each row is a two-character pair followed by a carriage return.
+    for base in range(0, 24, 3):
+        assert offsets[base] == 0
+        for row, amount in enumerate((50, 100), start=base + 1):
+            advance = widths[3 * row + 1]
+            assert advance is not None
+            if base == 12:  # Tracking -100 at 100 px. Positive tracking stays.
+                advance -= 10
+            elif base == 21:  # 50 px comma, horizontal 80%, vertical 50%.
+                advance *= 0.8 / 0.5
+            assert offsets[row] == pytest.approx(-min(amount, advance), abs=0.01)
+            # The saved composite measures ink positions in whole pixels.
+            assert offsets[row] == pytest.approx(left[row] - left[base], abs=1)
+    assert offsets[24] == 50  # Positive kerning
+
+
+@requires_playwright
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+def test_kerning_after_font_substitution() -> None:
+    """Changing the SVG font leaves dx tied to the original Photoshop font."""
+    source = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    target = PSDImage.open(get_fixture("texts/kerning-times.psd"))
+    arial = Converter(source)
+    arial.build()
+    times = Converter(target)
+    times.build()
+    control, _, substituted = arial.svg.findall(".//text/tspan")[6:9]
+    native = times.svg.findall(".//text/tspan")[2]
+
+    # Compare the same Times New Roman glyphs with offsets from the two PSDs.
+    svg = ET.Element(
+        "svg", xmlns="http://www.w3.org/2000/svg", width="185", height="360"
+    )
+    text = ET.SubElement(svg, "text")
+    for i, line in enumerate((control, substituted, native)):
+        assert line.text == "i" and line[0].text == "W"
+        line.set("font-family", "Times New Roman")
+        line.attrib.pop("dy", None)
+        line.set("y", str(85 + i * 120))
+        text.append(line)
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = rasterizer.from_string(ET.tostring(svg, encoding="unicode"))
+    zero, replaced, original = _red_w_positions(rendered, 3)
+
+    for psd, rows, start, position in (
+        (source, 26, 6, replaced),
+        (target, 3, 0, original),
+    ):
+        composite = psd.topil()
+        assert composite is not None
+        left = _red_w_positions(composite, rows)
+        assert position - zero == pytest.approx(left[start + 2] - left[start], abs=1)
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "stale", "counts", "offset", "nan", "zero", "decreasing"]
+)
+def test_manual_kerning_without_reliable_advances(case: str) -> None:
+    """Use the median when the saved advance is unavailable or invalid."""
+    psd = PSDImage.open(get_fixture(_KERNING_FIXTURE))
+    blocks = psd.tagged_blocks
+    assert blocks is not None
+    story = blocks.get_data(Tag.TEXT_ENGINE_DATA)["1"]["1"][0]
+    if case == "missing":
+        del blocks[Tag.TEXT_ENGINE_DATA]
+    elif case == "stale":
+        story["0"]["0"] = EngineString("unrelated")
+    else:
+        frame = story["1"]["2"][0]
+        for _ in range(3):
+            frame = frame["6"][0]
+        segment = frame["6"][19]["6"][0]
+        if case == "counts":
+            segment["15"]["2"] = Integer(2)
+        elif case == "offset":
+            segment["16"] = Integer(1)
+        elif case == "zero":
+            segment["15"]["7"]["7"][0] = Float(0.0)
+        elif case == "nan":
+            segment["15"]["7"]["7"][0] = Float(float("nan"))
+        else:
+            segment["15"]["7"]["7"][1] = Float(1.0)
+    converter = Converter(psd)
+    converter.build()
+    # Courier New would use the saved width and emit -50 with valid data.
+    line = converter.svg.findall(".//text/tspan")[19]
+    assert next(n for n in line.iter() if n.text == "W").get("dx") == "-26.2"
+
+
 def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
     """Test that vertical manual kerning uses the same boundary semantics."""
     fixture = "texts/shapetype0-writingdirection2-baselinedirection1-justification0.psd"
@@ -1061,7 +1240,7 @@ def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
     ).font_size
 
     current_style_data = dict(source_span.style.style_sheet_data)
-    current_style_data.update(FontSize=100.0, VerticalScale=2.0, Kerning=-100)
+    current_style_data.update(FontSize=100.0, VerticalScale=2.0, Kerning=-500)
     current_span = Span(
         1,
         2,
@@ -1073,10 +1252,11 @@ def test_manual_kerning_uses_previous_size_for_vertical_text() -> None:
         paragraph_node,
         current_span,
         kerning_reference_size=previous_size,
+        kerning_limit=262.0,
     ).node
 
     assert "dx" not in tspan.attrib
-    assert float(tspan.attrib["dy"]) == pytest.approx(-5.0)
+    assert float(tspan.attrib["dy"]) == pytest.approx(-25.0)
 
 
 def test_manual_kerning_at_line_start_offsets_each_paragraph(
