@@ -595,7 +595,7 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * The SVG offset is fixed at conversion time. Replacing the font later
   can give different spacing than composing the text in Photoshop with
   the replacement font.
-  The ``foreignObject`` path (``text_wrapping_mode=1`` for box text) does
+* The ``foreignObject`` path (``text_wrapping_mode=1`` for box text) does
   not apply this limit.
 
 The default resvg rasterizer does not interpret ``font-feature-settings``. The
