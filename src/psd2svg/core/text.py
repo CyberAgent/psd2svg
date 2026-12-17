@@ -105,14 +105,16 @@ EM_BOX_DESCENT_RATIO = 0.12
 # parent. See GitHub issue #445.
 _TSPAN_PINNED_ATTRIBUTES = {"baseline-shift"}
 
-# Attributes that must stay on the <tspan> that owns them. Positions are
-# per-run by definition.
+# Keep positions and justification on their owning spans. A shared textLength
+# on <text> would constrain all lines together.
 _UNHOISTABLE_TEXT_ATTRIBUTES = {
     "x",
     "y",
     "dx",
     "dy",
     "transform",
+    "textLength",
+    "lengthAdjust",
 } | _TSPAN_PINNED_ATTRIBUTES
 
 
@@ -1489,10 +1491,11 @@ class TextConverter(ConverterProtocol):
                 if saved_wrap:
                     # Saved horizontal lines use the text frame, not the ink bounds.
                     style = paragraph.style
-                    left = style.start_indent
+                    frame = text_setting.box_bounds
+                    left = frame.left + style.start_indent
                     if starts_paragraph:
                         left += style.first_line_indent
-                    right = text_setting.box_bounds.width - style.end_indent
+                    right = frame.right - style.end_indent
                     if paragraph.saved_baseline is not None:
                         y = paragraph.saved_baseline
                     if text_anchor == "end":

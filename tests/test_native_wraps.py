@@ -90,3 +90,33 @@ def test_end_indent_moves_saved_line_anchors(
     text = SVGDocument.from_psd(psd).svg.find(".//text")
     assert text is not None and text.get("text-anchor") == anchor
     assert [line.get("x") for line in text.findall("tspan")] == [x] * 6
+
+
+def test_justify_all_constrains_each_saved_line() -> None:
+    psd = _open("wrap-mixed-japanese")
+    layer = next(n for n in psd.descendants() if isinstance(n, TypeLayer))
+    runs = layer.engine_dict["ParagraphRun"]["RunArray"]
+    runs[0]["ParagraphSheet"]["Properties"]["Justification"] = Integer(6)
+    text = SVGDocument.from_psd(psd).svg.find(".//text")
+    assert text is not None
+    assert "textLength" not in text.attrib and "lengthAdjust" not in text.attrib
+    lines = text.findall("tspan")
+    assert len(lines) == 5
+    for line in lines:
+        assert line.get("textLength") == "570"
+        assert line.get("lengthAdjust") == "spacingAndGlyphs"
+
+
+@pytest.mark.parametrize(("alignment", "x"), [(0, "60"), (1, "630"), (2, "345")])
+def test_saved_lines_include_frame_origin(alignment: int, x: str) -> None:
+    psd = _open("wrap-mixed-japanese")
+    layer = next(n for n in psd.descendants() if isinstance(n, TypeLayer))
+    runs = layer.engine_dict["ParagraphRun"]["RunArray"]
+    runs[0]["ParagraphSheet"]["Properties"]["Justification"] = Integer(alignment)
+    shape = layer.engine_dict["Rendered"]["Shapes"]["Children"][0]
+    bounds = shape["Cookie"]["Photoshop"]["BoxBounds"]
+    # Shift the 570 px frame by 40 px before the layer's 20 px translation.
+    bounds[0].value += 40
+    bounds[2].value += 40
+    lines = SVGDocument.from_psd(psd).svg.findall(".//text/tspan")
+    assert [line.get("x") for line in lines] == [x] * 5
