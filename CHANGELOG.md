@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Load fonts from percent-encoded file URLs in resvg** (#558)
   - The resvg rasterizer now decodes spaces and non-ASCII characters in local font paths before checking whether the files exist.
 
+- **Preserve saved quarter-em gaps in mixed Japanese point text** (#569)
+
 - **Negative manual kerning after narrow characters** (#560)
   - Limit negative horizontal kerning using Photoshop's saved character advances, with median widths as a fallback.
 

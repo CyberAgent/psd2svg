@@ -587,6 +587,12 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * Applies the font's built-in kerning tables without optical adjustments
 * Enables the OpenType ``palt`` feature for horizontal Japanese text and ``vpal``
   for vertical Japanese text when ``AutoKerning`` is enabled.
+* Native SVG preserves quarter-em spacing between wide Japanese letters and
+  ASCII alphanumerics, curly double quotes or the multiplication sign when
+  Photoshop's saved composition confirms the spacing. This applies to
+  left-aligned horizontal point text with a single unscaled Japanese font
+  and size, translation only, and no custom spacing. Lines already positioned
+  by punctuation offsets keep those offsets.
 * Native SVG can use Photoshop's saved ``Txt2`` positions for left-aligned
   horizontal point text with Japanese punctuation. A line qualifies when
   all of the following conditions hold.
