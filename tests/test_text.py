@@ -6156,6 +6156,7 @@ def test_optical_kerning_reports_approximation_per_layer() -> None:
 def test_optical_kerning_ignores_stale_story() -> None:
     psdimage = PSDImage.open(get_fixture("texts/kerning-modes.psd"))
     layer = next(item for item in psdimage if item.name == "optical")
+    assert isinstance(layer, TypeLayer)
     setting = TypeSetting(layer._data)
     assert has_optical_kerning(psdimage, layer, setting)
     stale = SimpleNamespace(text="edited text\r")
