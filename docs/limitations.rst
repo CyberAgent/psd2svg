@@ -736,6 +736,9 @@ default, so the output is unchanged.
    * - ``text-justify-all-approximated``
      - note
      - Justify All is approximated with ``textLength`` (native text) or ``text-align: justify``, which leaves the last line unjustified (``<foreignObject>`` text).
+   * - ``text-kerning-approximated``
+     - note
+     - A style run uses optical kerning, which is approximated with font metrics kerning.
    * - ``text-overflow``
      - warning
      - Text needs more room than its box (``required`` and ``available`` in px) and renders outside it.

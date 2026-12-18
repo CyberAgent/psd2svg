@@ -6139,6 +6139,23 @@ def test_point_text_reports_no_wrapping_diagnostic() -> None:
     assert not _codes(document, "text-wrapping-renderer-dependent")
 
 
+def test_optical_kerning_reports_approximation_per_layer() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/kerning-modes.psd"))
+    )
+    (item,) = _codes(document, "text-kerning-approximated")
+    assert item.layer == "optical"
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    ["texts/fonts-notosans-cjk-jp.psd", "texts/line-start-kerning-0.psd"],
+)
+def test_metrics_and_manual_kerning_report_nothing(fixture: str) -> None:
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture(fixture)))
+    assert not _codes(document, "text-kerning-approximated")
+
+
 def test_justify_all_reports_approximation() -> None:
     document = SVGDocument.from_psd(
         PSDImage.open(get_fixture("texts/paragraph-shapetype1-justification6.psd"))

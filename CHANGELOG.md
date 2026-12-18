@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optical kerning reported as a diagnostic** (#PR)
+  - Text with an optical-kerning run reports `text-kerning-approximated` in `SVGDocument.diagnostics`.
+
 - **Opt-in `emit_diagnostics` SVG attribute** (#556)
   - `emit_diagnostics=True` or `--emit-diagnostics` sets `data-psd2svg-diagnostics="code1 code2"` on each layer's element; off by default.
 
