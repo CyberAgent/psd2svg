@@ -105,14 +105,16 @@ EM_BOX_DESCENT_RATIO = 0.12
 # parent. See GitHub issue #445.
 _TSPAN_PINNED_ATTRIBUTES = {"baseline-shift"}
 
-# Attributes that must stay on the <tspan> that owns them. Positions are
-# per-run by definition.
+# Keep positions and justification on their owning spans. A shared textLength
+# on <text> would constrain all lines together.
 _UNHOISTABLE_TEXT_ATTRIBUTES = {
     "x",
     "y",
     "dx",
     "dy",
     "transform",
+    "textLength",
+    "lengthAdjust",
 } | _TSPAN_PINNED_ATTRIBUTES
 
 
@@ -945,13 +947,6 @@ class TextConverter(ConverterProtocol):
 
         if use_foreign_object:
             return self._create_foreign_object_text(text_setting, layer)
-        if text_setting.shape_type == ShapeType.BOUNDING_BOX:
-            self.report(
-                "text-wrapping-not-applied",
-                "Bounding box text keeps explicit paragraph and Shift+Enter "
-                "breaks but does not wrap automatically, so lines Photoshop "
-                "wrapped to fit the box run on.",
-            )
         return self._create_native_svg_text(text_setting, layer)
 
     def _create_text_path_node(
@@ -1009,10 +1004,20 @@ class TextConverter(ConverterProtocol):
             transform.is_translation_only() and not text_setting.has_warp()
         )
 
+        source = _logical_paragraphs(list(text_setting))
+        wraps = saved_wraps(self.psd, layer, text_setting, source)
+        if not wraps and text_setting.shape_type == ShapeType.BOUNDING_BOX:
+            self.report(
+                "text-wrapping-not-applied",
+                "Bounding box text keeps explicit paragraph and Shift+Enter "
+                "breaks but does not wrap automatically, so lines Photoshop "
+                "wrapped to fit the box run on.",
+            )
+        groups = wraps or [_split_soft_lines(paragraph) for paragraph in source]
         native_lines = [
             (line, line_index == 0)
-            for paragraph in _logical_paragraphs(list(text_setting))
-            for line_index, line in enumerate(_split_soft_lines(paragraph))
+            for group in groups
+            for line_index, line in enumerate(group)
         ]
         paragraphs = [line for line, _ in native_lines]
         if not paragraphs:
@@ -1066,13 +1071,19 @@ class TextConverter(ConverterProtocol):
 
         # Non-uniform scaling shared by every span is applied to the <text> element,
         # where transforms are honored by all renderers.
+        origins = [
+            self._compute_paragraph_position(
+                text_setting,
+                line,
+                baseline_reference_em,
+                use_point_bounds_midpoint,
+                saved_wrap=bool(wraps),
+                starts_paragraph=starts_paragraph,
+            )
+            for line, starts_paragraph in native_lines
+        ]
         text_element_scale = self._apply_text_element_scaling(
-            text_setting,
-            text_node,
-            paragraphs,
-            uses_native_positioning,
-            baseline_reference_em,
-            use_point_bounds_midpoint,
+            text_setting, text_node, paragraphs, uses_native_positioning, origins
         )
 
         container_node = text_node
@@ -1109,7 +1120,7 @@ class TextConverter(ConverterProtocol):
                 # empty paragraphs; auto leading already accounts for this change.
                 visible_size = _visible_font_size(paragraph)
                 uses_manual_leading = _has_manual_leading(paragraph)
-                if i > 0:
+                if i > 0 and paragraph.saved_baseline is None:
                     block_advance = paragraph.compute_leading()
                     if starts_paragraph:
                         block_advance += _paragraph_spacing(
@@ -1133,26 +1144,22 @@ class TextConverter(ConverterProtocol):
                 line_offset = self._line_start_kerning_offset(
                     text_setting, paragraph, text_element_scale
                 )
-                paragraph_node = self._add_paragraph(
-                    text_setting,
-                    paragraph,
-                    baseline_reference_em=baseline_reference_em,
-                    first_paragraph=(i == 0),
-                    advance=advance,
-                    line_offset=line_offset,
-                    uses_native_positioning=uses_native_positioning,
-                    use_point_bounds_midpoint=use_point_bounds_midpoint,
-                )
-                origin_x, origin_y = self._compute_paragraph_position(
-                    text_setting,
-                    paragraph.get_text_anchor(),
-                    baseline_reference_em,
-                    use_point_bounds_midpoint,
-                )
+                origin_x, origin_y = origins[i]
                 if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
                     origin_x += line_offset
                 else:
                     origin_y += line_offset
+                paragraph_node = self._create_paragraph_node(
+                    text_setting,
+                    origin_x,
+                    origin_y,
+                    advance,
+                    paragraph.get_text_anchor(),
+                    first_paragraph=i == 0,
+                    uses_native_positioning=uses_native_positioning,
+                    saved_position=paragraph.saved_baseline is not None,
+                )
+                self._apply_justification(paragraph, paragraph_node, text_setting)
                 if uses_native_positioning:
                     origin_x += transform.tx
                     origin_y += transform.ty
@@ -1265,8 +1272,7 @@ class TextConverter(ConverterProtocol):
         text_node: ET.Element,
         paragraphs: list[Paragraph],
         uses_native_positioning: bool,
-        baseline_reference_em: float,
-        use_point_bounds_midpoint: bool,
+        origins: list[tuple[float, float]],
     ) -> float | None:
         """Apply layer-wide non-uniform text scaling to the <text> element.
 
@@ -1286,9 +1292,7 @@ class TextConverter(ConverterProtocol):
             text_node: The ``<text>`` element to scale.
             paragraphs: Paragraphs of the text layer.
             uses_native_positioning: Whether native x/y positioning is used.
-            baseline_reference_em: First paragraph's em size for box positioning.
-            use_point_bounds_midpoint: Whether the whole point-text layer can use
-                its recorded bounds midpoint as the centered anchor.
+            origins: Local line origins before kerning and translation.
 
         Returns:
             The inline-axis scale factor applied to the ``<text>`` element, meaning
@@ -1318,25 +1322,12 @@ class TextConverter(ConverterProtocol):
         # than justification is deliberate: scaling about a shared anchor is exact
         # for "start", "middle" and "end" alike, so point text keeps the exact path
         # even when its paragraphs are justified differently.
-        anchors = {
-            self._compute_paragraph_position(
-                text_setting,
-                paragraph.get_text_anchor(),
-                baseline_reference_em,
-                use_point_bounds_midpoint,
-            )[0 if is_horizontal else 1]
-            for paragraph in paragraphs
-        }
+        anchors = {origin[0 if is_horizontal else 1] for origin in origins}
         if len(anchors) != 1:
             return None
 
         horizontal_scale, vertical_scale = scale
-        x, y = self._compute_paragraph_position(
-            text_setting,
-            paragraphs[0].get_text_anchor(),
-            baseline_reference_em,
-            use_point_bounds_midpoint,
-        )
+        x, y = origins[0]
         if uses_native_positioning:
             x += text_setting.transform.tx
             y += text_setting.transform.ty
@@ -1476,73 +1467,18 @@ class TextConverter(ConverterProtocol):
             _fold_uniform_text_scale(foreign_obj, transform, layer_scale)
         return foreign_obj
 
-    def _add_paragraph(
+    def _compute_paragraph_position(
         self,
         text_setting: TypeSetting,
         paragraph: Paragraph,
         baseline_reference_em: float,
-        first_paragraph: bool,
-        advance: tuple[float | None, float | None],
         use_point_bounds_midpoint: bool,
-        line_offset: float = 0.0,
-        uses_native_positioning: bool = False,
-    ) -> ET.Element:
-        """Add a paragraph to the text node.
-
-        ``advance`` is the block-axis move from the previous paragraph, as
-        ``_paragraph_advance`` returns it, and is ``(None, None)`` for the first.
-        The first paragraph fixes the box's baseline origin for the whole text
-        element; later paragraphs move from it by their leading. ``line_offset``
-        moves this paragraph along its inline axis before the text transform.
-        """
-        text_anchor = paragraph.get_text_anchor()
-
-        # Calculate positioning based on shape type and writing direction
-        x, y = self._compute_paragraph_position(
-            text_setting, text_anchor, baseline_reference_em, use_point_bounds_midpoint
-        )
-        if text_setting.writing_direction == WritingDirection.HORIZONTAL_TB:
-            x += line_offset
-        else:
-            y += line_offset
-
-        # Create paragraph node
-        paragraph_node = self._create_paragraph_node(
-            text_setting,
-            x,
-            y,
-            advance,
-            text_anchor,
-            first_paragraph,
-            uses_native_positioning,
-        )
-
-        # Apply justification settings
-        self._apply_justification(paragraph, paragraph_node, text_setting)
-
-        return paragraph_node
-
-    def _compute_paragraph_position(
-        self,
-        text_setting: TypeSetting,
-        text_anchor: str | None,
-        baseline_reference_em: float,
-        use_point_bounds_midpoint: bool,
+        *,
+        saved_wrap: bool,
+        starts_paragraph: bool,
     ) -> tuple[float, float]:
-        """Compute paragraph position based on justification, shape type,
-        and writing direction.
-
-        Args:
-            text_setting: Type setting object containing bounds and writing direction.
-            text_anchor: SVG text-anchor value ("start", "middle", "end", or None).
-            baseline_reference_em: First paragraph's largest em box, which sets
-                the baseline origin for the whole text element.
-            use_point_bounds_midpoint: Whether to use the point-text layer's
-                bounds midpoint for its centered horizontal anchor.
-
-        Returns:
-            Tuple of (x, y) for positioning the paragraph.
-        """
+        """Return the local line anchor before kerning and layer translation."""
+        text_anchor = paragraph.get_text_anchor()
         x = 0.0
         y = 0.0
         if text_setting.shape_type == ShapeType.BOUNDING_BOX:
@@ -1552,6 +1488,21 @@ class TextConverter(ConverterProtocol):
                 y = text_setting.bounds.top + baseline_reference_em * (
                     1.0 - EM_BOX_DESCENT_RATIO
                 )
+                if saved_wrap:
+                    # Saved horizontal lines use the text frame, not the ink bounds.
+                    style = paragraph.style
+                    frame = text_setting.box_bounds
+                    left = frame.left + style.start_indent
+                    if starts_paragraph:
+                        left += style.first_line_indent
+                    right = frame.right - style.end_indent
+                    if paragraph.saved_baseline is not None:
+                        y = paragraph.saved_baseline
+                    if text_anchor == "end":
+                        return right, y
+                    if text_anchor == "middle":
+                        return (left + right) / 2, y
+                    return left, y
                 if text_anchor == "end":
                     x = text_setting.bounds.right
                 elif text_anchor == "middle":
@@ -1582,6 +1533,7 @@ class TextConverter(ConverterProtocol):
         text_anchor: str | None,
         first_paragraph: bool,
         uses_native_positioning: bool,
+        saved_position: bool,
     ) -> ET.Element:
         """Create paragraph node with positioning attributes.
 
@@ -1591,7 +1543,7 @@ class TextConverter(ConverterProtocol):
 
         Args:
             text_setting: Type setting object containing transform information.
-            text_node: Parent text element.
+            saved_position: Emit both coordinates for a composed line.
             x: Base x position.
             y: Base y position.
             advance: Block-axis (dx, dy) move from the previous paragraph.
@@ -1610,9 +1562,11 @@ class TextConverter(ConverterProtocol):
 
         is_vertical = text_setting.writing_direction == WritingDirection.VERTICAL_RL
 
-        # Reset the inline axis for every paragraph. The first paragraph also sets
-        # the block-axis origin; later paragraphs move from it with dx or dy.
-        if is_vertical:
+        # Saved lines have absolute positions. Otherwise only the first line
+        # sets the block-axis origin and subsequent lines advance by dx or dy.
+        if saved_position:
+            should_set_x = should_set_y = True
+        elif is_vertical:
             should_set_x = first_paragraph and (uses_native_positioning or x != 0.0)
             should_set_y = uses_native_positioning or y != 0.0 or not first_paragraph
         elif uses_native_positioning:

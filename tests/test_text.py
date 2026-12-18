@@ -2766,7 +2766,7 @@ def test_text_style_scale_layer_wide_preserves_leading(
 ) -> None:
     """Test that layer-wide scaling does not disturb multi-paragraph line spacing.
 
-    The <text> transform only scales the inline axis, so the dy line offsets and the
+    The <text> transform only scales the inline axis, so the saved baselines and the
     paragraph anchors stay exactly as they are without scaling.
     """
     fixture = "texts/paragraph-space-after.psd"
@@ -2775,9 +2775,7 @@ def test_text_style_scale_layer_wide_preserves_leading(
         (tspan.attrib.get("x"), tspan.attrib.get("y"), tspan.attrib.get("dy"))
         for tspan in unscaled.findall(".//text/tspan")
     ]
-    assert any(dy is not None for _, _, dy in unscaled_positions), (
-        "Fixture should have multiple paragraphs"
-    )
+    assert len({y for _, y, _ in unscaled_positions}) == 10
 
     # Apply horizontal_scale=2.0 to every span of the layer
     monkeypatch.setattr(StyleSheet, "horizontal_scale", property(lambda self: 2.0))
@@ -3961,11 +3959,11 @@ def test_paragraph_spacing_advances_native_baselines() -> None:
     for fixture in ("paragraph-space-before", "paragraph-space-after"):
         svg = convert_psd_to_svg(f"texts/{fixture}.psd")
         tspans = svg.findall(".//text/tspan")
-        assert len(tspans) == 2
-        # The first paragraph sits at the origin, with no advance before it.
-        assert tspans[0].attrib.get("dy") is None
-        assert tspans[0].attrib.get("dx") is None
-        assert float(tspans[1].attrib["dy"]) == pytest.approx(58.4)
+        baselines = [float(t.attrib["y"]) for t in tspans]
+        assert len(baselines) == 10
+        assert [b - a for a, b in zip(baselines, baselines[1:])] == pytest.approx(
+            [38.4] * 5 + [58.4] + [38.4] * 3
+        )
         positions[fixture] = [
             {k: v for k, v in t.attrib.items() if k in ("x", "y", "dx", "dy")}
             for t in tspans

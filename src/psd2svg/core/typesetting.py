@@ -43,7 +43,7 @@ class TextColorType(IntEnum):
 class TextWrappingMode(IntEnum):
     """Text wrapping mode values."""
 
-    NONE = 0  # No wrapping, use native SVG <text> (current behavior)
+    NONE = 0  # Native SVG with fixed lines
     FOREIGN_OBJECT = 1  # Use <foreignObject> with XHTML for text wrapping
 
 
@@ -127,6 +127,7 @@ class Paragraph:
 
     style: "ParagraphSheet"
     spans: list["Span"]
+    saved_baseline: float | None = None
 
     def __iter__(self) -> Iterator["Span"]:
         """Iterate over spans."""

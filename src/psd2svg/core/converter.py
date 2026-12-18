@@ -90,7 +90,7 @@ class Converter(
             between Photoshop's text rendering and SVG's text rendering. Typical values
             range from -0.02 to 0.02. Default is 0.0 (no offset).
         text_wrapping_mode: Text wrapping mode for bounding box text.
-            Use 0 for no wrapping (default, native SVG <text>), or 1 for <foreignObject>
+            Use 0 for native SVG with saved breaks (default), or 1 for <foreignObject>
             with XHTML wrapping. Import TextWrappingMode from psd2svg.core.text for enum
             values. Only affects bounding box text (ShapeType=1); point text always uses
             native SVG <text> elements.

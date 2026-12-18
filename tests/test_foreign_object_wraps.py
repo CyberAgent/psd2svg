@@ -84,6 +84,10 @@ def test_invalid_layout_preserves_full_text(problem: str) -> None:
     p = doc.svg.find(".//{*}p")
     assert p is not None and not p.findall("{*}br")
     assert "".join(p.itertext()) == layer.text
+    native = SVGDocument.from_psd(psd)
+    assert any(d.code == "text-wrapping-not-applied" for d in native.diagnostics)
+    text = native.svg.find(".//text")
+    assert text is not None and "".join(text.itertext()) == layer.text
 
 
 def test_style_boundary_inside_wrapped_line() -> None:

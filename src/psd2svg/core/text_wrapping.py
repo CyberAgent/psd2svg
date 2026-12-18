@@ -1,5 +1,7 @@
 """Read composed horizontal box lines from Photoshop's document-level Txt2."""
 
+import math
+
 from psd_tools import PSDImage
 from psd_tools.api.layers import TypeLayer
 from psd_tools.psd.engine_data import List as EngineList
@@ -39,7 +41,8 @@ def _split_lines(
     result: list[list[Paragraph]] = []
     start = para_index = span_index = 0
     wrapped = False
-    for record in records:
+    baselines = _saved_baselines(records)
+    for index, record in enumerate(records):
         if record["99"] != "L":
             return []
         end = start
@@ -84,7 +87,8 @@ def _split_lines(
         last = record["6"][-1]
         if last.get("17") == 1 and int(last["15"]["2"]) == int(last["15"]["0"]) + 1:
             spans[-1].text += "-"
-        result[-1].append(Paragraph(paragraph.style, spans))
+        baseline = baselines[index] if baselines else None
+        result[-1].append(Paragraph(paragraph.style, spans, saved_baseline=baseline))
         if end == paragraph.spans[-1].end:
             para_index += 1
             span_index = 0
@@ -93,3 +97,16 @@ def _split_lines(
     # A short box may not fit a second line. A final CR alone is normal.
     has_overset = bool(text[start:].rstrip("\r"))
     return result if wrapped or has_overset else []
+
+
+def _saved_baselines(records: EngineList) -> list[float]:
+    """Keep valid breaks even when native SVG must compute its own leading."""
+    try:
+        values = [float(record["0"]["0"][1]) for record in records]
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return []
+    if not all(math.isfinite(y) for y in values):
+        return []
+    if any(b <= a for a, b in zip(values, values[1:])):
+        return []
+    return values

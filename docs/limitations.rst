@@ -322,7 +322,7 @@ When ``enable_text=True`` (default), text layers are converted to native SVG ``<
   1 and 4 (`#440 <https://github.com/CyberAgent/psd2svg/issues/440>`_)
 * Character alignment assumes that 12% of the em box lies below the Roman
   baseline for every font. Conversion does not read individual font metrics.
-* Native horizontal bounding box text places the first baseline 0.88 em
+* Without saved baselines, native horizontal box text starts 0.88 em
   below the top of the recorded text bounds. Depending on the font,
   the first line can sit a few pixels higher or lower than in Photoshop
   (`#521 <https://github.com/CyberAgent/psd2svg/issues/521>`_).
@@ -396,9 +396,17 @@ To disable text warp conversion and rasterize warped text instead:
 
 **Text Wrapping Support:**
 
-Text wrapping for bounding box text (ShapeType=1) is supported using ``<foreignObject>`` with XHTML/CSS content. This feature is **opt-in** and disabled by default.
+Native SVG and XHTML can preserve automatic line breaks from a matching
+Photoshop ``Txt2`` record for a single horizontal text column. Only visible
+lines are emitted, even when just one line fits. Fixed lines do not reflow
+after editing. Font substitution can change their width.
 
-To enable text wrapping:
+Native SVG uses saved baselines when available and otherwise computes line
+spacing from the text styles. Missing or inconsistent ranges, vertical or
+warped text, Shift+Enter, and characters outside the Unicode BMP fall back
+to explicit breaks in native SVG and browser wrapping in XHTML.
+
+To enable the optional XHTML renderer:
 
 .. code-block:: python
 
@@ -430,13 +438,7 @@ To enable text wrapping:
   each line box to cover the smallest span on it, and the ascent and descent it
   would take to prevent that are not known when the markup is written
   (`#427 <https://github.com/CyberAgent/psd2svg/issues/427>`_)
-* Saved wraps require a matching ``Txt2`` story and a single horizontal
-  text column. Missing or incompatible records, vertical or warped text,
-  Shift+Enter, and characters outside the Unicode BMP fall back to browser
-  wrapping. When saved wraps are used, only the composed lines are emitted.
-  Text beyond the last visible line is omitted even if only one line fits.
-  Justified paragraphs reflow within the visible text range. Font substitution
-  can still change line widths.
+* Justified XHTML paragraphs reflow within the visible text range.
 * When uniform-size paragraphs change size across a break, the converter
   uses logical CSS margins and font-relative units to adjust line spacing.
   Browsers apply the baseline adjustment only if they support both CSS
@@ -449,11 +451,12 @@ To enable text wrapping:
   however it wraps names its shortfall in an ``INFO`` message
   (`#449 <https://github.com/CyberAgent/psd2svg/issues/449>`_)
 * Point text (ShapeType=0) always uses native SVG ``<text>`` elements, regardless of this setting
-* Default behavior (``text_wrapping_mode=0``) maintains backward compatibility with native SVG text
-* For web-only SVG display or browser-based rendering, foreignObject provides better text wrapping
-* For maximum compatibility, leave text wrapping disabled (default)
+* Native SVG (``text_wrapping_mode=0``) is the default and works with resvg.
 
 **Paragraph Formatting:**
+
+Native SVG positions saved lines using the start and end indents and applies
+the first-line indent once per paragraph.
 
 The following paragraph formatting properties are supported in foreignObject mode:
 
