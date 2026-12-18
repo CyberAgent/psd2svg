@@ -40,7 +40,7 @@ from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
 from psd2svg.core.text_composition import (
     manual_kerning_limits,
-    saved_punctuation_positions,
+    saved_punctuation_offsets,
 )
 from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
@@ -1028,8 +1028,8 @@ class TextConverter(ConverterProtocol):
         kerning_limits = manual_kerning_limits(
             self.psd, layer, text_setting, paragraphs
         )
-        saved_positions = (
-            saved_punctuation_positions(self.psd, layer, text_setting, paragraphs)
+        saved_offsets = (
+            saved_punctuation_offsets(self.psd, layer, text_setting, paragraphs)
             if not self.text_letter_spacing_offset
             else {}
         )
@@ -1175,13 +1175,12 @@ class TextConverter(ConverterProtocol):
                 paragraph_offset_y += advance[1] or 0.0
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
-                if i in saved_positions:
-                    paragraph_node.set(
-                        "x",
-                        svg_utils.seq2str(
-                            [origin_x + x for x in saved_positions[i]], sep=" "
-                        ),
-                    )
+                if i in saved_offsets:
+                    dx = [svg_utils.num2str(value) for value in saved_offsets[i]]
+                    while dx and dx[-1] == "0":
+                        dx.pop()
+                    if dx:
+                        paragraph_node.set("dx", " ".join(dx))
                 previous_font_size: float | None = None
                 final_span: EmittedSpan | None = None
                 alignment_reference_size = self._alignment_reference_size(
@@ -1196,7 +1195,7 @@ class TextConverter(ConverterProtocol):
                         text_element_scale=text_element_scale,
                         kerning_reference_size=previous_font_size,
                         kerning_limit=kerning_limits.get(span.start),
-                        positioned=i in saved_positions,
+                        positioned=i in saved_offsets,
                         alignment_reference_size=alignment_reference_size,
                     )
                     # Manual kerning belongs to the boundary before the current
@@ -1669,7 +1668,7 @@ class TextConverter(ConverterProtocol):
             alignment_reference_size: Largest em box in the paragraph, which
                 character alignment aligns this span to, or None to leave the
                 span where SVG puts it.
-            positioned: Whether the paragraph supplies absolute glyph origins.
+            positioned: Whether the line uses saved glyph spacing.
             kerning_limit: Maximum tightening in thousandths of the preceding
                 character's em, if known.
 
@@ -1764,7 +1763,8 @@ class TextConverter(ConverterProtocol):
             svg_utils.append_attribute(tspan, "text-decoration", "line-through")
 
         if positioned:
-            # Saved origins already account for kerning and punctuation spacing.
+            # Chromium can trim adjacent punctuation even with chws disabled.
+            svg_utils.add_style(tspan, "text-spacing-trim", "space-all")
             svg_utils.add_style(
                 tspan, "font-feature-settings", "'palt' 0, 'chws' 0, 'kern' 0"
             )

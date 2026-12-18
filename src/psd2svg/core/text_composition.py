@@ -68,10 +68,10 @@ def saved_lines(
 _JAPANESE_PUNCTUATION = frozenset("「」『』（）【】〈〉《》〔〕［］｛｝。、・！？“”‘’")
 
 
-def saved_punctuation_positions(
+def saved_punctuation_offsets(
     psd: PSDImage, layer: TypeLayer, setting: TypeSetting, paragraphs: list[Paragraph]
 ) -> dict[int, list[float]]:
-    """Read local glyph origins for simple Japanese point-text lines."""
+    """Compute relative SVG offsets for simple Japanese point-text lines."""
     if (
         setting.shape_type != ShapeType.POINT
         or not setting.transform.is_translation_only()
@@ -82,9 +82,8 @@ def saved_punctuation_positions(
     if not isinstance(records, EngineList) or len(records) != len(paragraphs):
         return {}
 
-    positions: dict[int, list[float]] = {}
+    offsets: dict[int, list[float]] = {}
     for index, paragraph in enumerate(paragraphs):
-        # SVG starts a new anchored chunk at every absolute x.
         if paragraph.justification != Justification.LEFT or len(paragraph.spans) != 1:
             continue
         span = paragraph.spans[0]
@@ -113,10 +112,10 @@ def saved_punctuation_positions(
             (segment,) = line["6"]
             (group,) = segment["6"]
             counts = segment["15"]
-            # G/21/1 contains placed origins, including the paragraph return
-            # and a terminal coordinate. S/15/7 contains unadjusted advances.
+            # G/21/1 contains placed origins, G/21/4 optional unshifted origins.
             glyphs = group["21"]
             xs = glyphs["1"]
+            unshifted = glyphs.get("4", xs)
             n = len(span.text)
             if (
                 line["99"] != "L"
@@ -127,11 +126,22 @@ def saved_punctuation_positions(
                 or not (int(counts["0"]) == int(counts["2"]) == len(glyphs["0"]) == n)
                 or not isinstance(xs, EngineList)
                 or len(xs) != n + 1
+                or not isinstance(unshifted, EngineList)
+                or len(unshifted) != len(xs)
             ):
                 continue
-            offsets = [float(xs[j]) for j in range(len(text))]
-            if all(math.isfinite(x) for x in offsets):
-                positions[index] = offsets
+            # With palt off, a full-width Japanese character advances one em.
+            # After proportional characters leave the advance to the renderer
+            # and apply only the displacement saved for the current glyph.
+            dx = [float(xs[0])]
+            for j, previous in enumerate(text[:-1], 1):
+                if unicodedata.east_asian_width(previous) in {"W", "F"}:
+                    delta = float(xs[j]) - float(xs[j - 1]) - style.font_size
+                else:
+                    delta = float(xs[j]) - float(unshifted[j])
+                dx.append(delta)
+            if all(math.isfinite(value) for value in dx):
+                offsets[index] = dx
         except (
             AttributeError,
             IndexError,
@@ -141,7 +151,7 @@ def saved_punctuation_positions(
             OverflowError,
         ):
             continue
-    return positions
+    return offsets
 
 
 def _kerning_advance(char: str, saved: float | None) -> float | None:

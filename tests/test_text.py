@@ -3512,18 +3512,45 @@ def test_saved_japanese_punctuation_positions() -> None:
     converter = Converter(PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE)))
     converter.build()
     lines = converter.svg.findall(".//text/tspan")
-    assert [(line.text, line.get("x")) for line in lines] == [
-        ("木『木", "100 150 200"),
-        ("『木", "75 125"),
-        ("木 『木", "100 150 135.8 185.8"),
-        ("木』『木", "100 150 175 225"),
-        ("木』木", "100 150 200"),
-        ("木！木", "100 136 172"),
-        ("A『木", "100 133.15 183.15"),
+    assert all(line.get("x") == "100" for line in lines)
+    assert [(line.text, line.get("dx")) for line in lines] == [
+        ("木『木", None),
+        ("『木", "-25"),
+        ("木 『木", "0 0 -25"),
+        ("木』『木", "0 0 -25"),
+        ("木』木", None),
+        ("木！木", "0 -14 -14"),
+        ("A『木", None),
     ]
     assert _font_feature_settings(converter.svg) == [
         (None, "'palt' 0, 'chws' 0, 'kern' 0")
     ]
+
+
+@pytest.mark.parametrize(
+    ("effect", "selector"),
+    [
+        ("pattern-overlay-1", ".//rect[@id='patternfill']"),
+        ("gradient-overlay-7", ".//filter[@id='gradientoverlay']"),
+    ],
+)
+def test_single_line_punctuation_overlay_origin(effect: str, selector: str) -> None:
+    """The first glyph is shifted left, but overlays use the layer origin."""
+    psd = PSDImage.open(get_fixture("texts/point-japanese-punctuation-single.psd"))
+    converter = Converter(psd)
+    converter.build()
+    text = converter.svg.find(".//text")
+    assert text is not None and text.text == "『木『『木"
+    assert text.get("x") == "100"
+    assert text.get("dx") == "-25 0 0 -25"
+    text.set("id", "target")
+    source = PSDImage.open(get_fixture(f"effects/{effect}.psd"))
+    layer = next(item for item in source.descendants() if item.effects)
+    with converter.set_current(converter.svg):
+        converter.apply_overlay_effects(layer, text)
+    overlay = converter.svg.find(selector)
+    assert overlay is not None
+    assert (overlay.get("x"), overlay.get("y")) == ("100", "80")
 
 
 @requires_playwright
@@ -3583,7 +3610,7 @@ def test_japanese_punctuation_fallback(case: str) -> None:
     assert lines[0].get("x") == "100"
     assert _font_feature_settings(converter.svg)[0][1] == "'palt'"
     if case not in {"missing", "spacing"}:
-        assert lines[1].get("x") == "75 125"
+        assert lines[1].get("dx") == "-25"
 
 
 def test_text_japanese_horizontal_auto_kerning_uses_palt() -> None:

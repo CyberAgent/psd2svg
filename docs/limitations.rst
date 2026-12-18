@@ -589,8 +589,11 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
   for vertical Japanese text when ``AutoKerning`` is enabled.
 * For left-aligned horizontal point text with Japanese punctuation, native SVG
   can use glyph positions from Photoshop's ``Txt2`` record. Each eligible line
-  uses an explicit ``x`` list and disables ``palt``, ``chws`` and ``kern`` to avoid
-  adjusting the positions twice. This requires a single unscaled style run,
+  keeps its original ``x`` and applies relative ``dx`` offsets. The calculation
+  assumes a one-em advance for wide and fullwidth characters. Other characters
+  keep their rendered advances, so substitute fonts can change the result.
+  The line disables automatic punctuation trimming, ``palt``, ``chws`` and
+  ``kern`` to avoid double adjustments. This requires a single unscaled style run,
   a translation-only layer, one glyph per character and no custom spacing.
   Other lines use the font's metrics.
 * Native SVG uses ``dx`` and ``dy`` for manual kerning. For horizontal text,
@@ -665,7 +668,7 @@ spacing throughout the text, it cannot selectively correct a final-glyph
 **Technical Notes:**
 
 * The ``auto_kerning`` property reads the ``AutoKerning`` value from PSD EngineData
-* For Japanese runs with automatic kerning and no explicit glyph positions,
+* For Japanese runs with automatic kerning and no saved glyph offsets,
   browser output requests ``palt`` or ``vpal``. This does not reproduce Photoshop's
   optical kerning algorithm.
 * SVG 1.1: ``kerning="auto"`` attribute enables kerning (default)
