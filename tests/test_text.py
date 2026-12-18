@@ -4,6 +4,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from copy import deepcopy
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -28,7 +29,12 @@ from psd2svg.core.text import (
     _default_em_fraction,
     _isolate_trailing_letter_spacing,
 )
-from psd2svg.core.text_composition import _kerning_advance, _saved_widths, saved_lines
+from psd2svg.core.text_composition import (
+    _kerning_advance,
+    _saved_widths,
+    has_optical_kerning,
+    saved_lines,
+)
 from psd2svg.core.typesetting import (
     FontBaseline,
     Justification,
@@ -6292,6 +6298,33 @@ def test_point_text_reports_no_wrapping_diagnostic() -> None:
     )
     assert not _codes(document, "text-wrapping-not-applied")
     assert not _codes(document, "text-wrapping-renderer-dependent")
+
+
+def test_optical_kerning_reports_approximation_per_layer() -> None:
+    document = SVGDocument.from_psd(
+        PSDImage.open(get_fixture("texts/kerning-modes.psd"))
+    )
+    (item,) = _codes(document, "text-kerning-approximated")
+    assert item.layer == "optical"
+
+
+def test_optical_kerning_ignores_stale_story() -> None:
+    psdimage = PSDImage.open(get_fixture("texts/kerning-modes.psd"))
+    layer = next(item for item in psdimage if item.name == "optical")
+    assert isinstance(layer, TypeLayer)
+    setting = TypeSetting(layer._data)
+    assert has_optical_kerning(psdimage, layer, setting)
+    stale = SimpleNamespace(text="edited text\r")
+    assert not has_optical_kerning(psdimage, layer, stale)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    ["texts/fonts-notosans-cjk-jp.psd", "texts/line-start-kerning-0.psd"],
+)
+def test_metrics_and_manual_kerning_report_nothing(fixture: str) -> None:
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture(fixture)))
+    assert not _codes(document, "text-kerning-approximated")
 
 
 def test_justify_all_reports_approximation() -> None:

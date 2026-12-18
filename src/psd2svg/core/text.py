@@ -39,6 +39,7 @@ from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
 from psd2svg.core.text_composition import (
+    has_optical_kerning,
     manual_kerning_limits,
     saved_punctuation_offsets,
 )
@@ -961,6 +962,12 @@ class TextConverter(ConverterProtocol):
     def create_text_node(self, layer: layers.TypeLayer) -> ET.Element:
         """Create SVG text node from a TypeLayer."""
         text_setting = TypeSetting(layer._data)
+        if has_optical_kerning(self.psd, layer, text_setting):
+            self.report(
+                "text-kerning-approximated",
+                "Optical kerning is Photoshop's shape-based spacing; output uses "
+                "font metrics kerning instead.",
+            )
 
         # Determine if we should use foreignObject
         # Only use for bounding box text when explicitly enabled
