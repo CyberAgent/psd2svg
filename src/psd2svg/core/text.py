@@ -38,7 +38,11 @@ from psd_tools.api import layers
 from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
-from psd2svg.core.text_composition import has_optical_kerning, manual_kerning_limits
+from psd2svg.core.text_composition import (
+    has_optical_kerning,
+    manual_kerning_limits,
+    saved_punctuation_offsets,
+)
 from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
     FontBaseline,
@@ -878,6 +882,28 @@ def _isolate_trailing_letter_spacing(
     paragraph_node.insert(list(paragraph_node).index(span_node) + 1, final_node)
 
 
+_LATIN_PAIRS = re.compile(r"([ -~‘’“”]{2,})")
+
+
+def _apply_saved_spacing(tspan: ET.Element) -> None:
+    """Keep Latin pair kerning while preserving the line's Japanese offsets."""
+    # Chromium can trim adjacent punctuation even with chws disabled.
+    svg_utils.add_style(tspan, "text-spacing-trim", "space-all")
+    text = tspan.text or ""
+    parts = _LATIN_PAIRS.split(text)
+    # Keep the dx list on the line so indices span all runs.
+    tspan.text = None
+    for index, part in enumerate(parts):
+        if not part:
+            continue
+        node = tspan if part == text else ET.SubElement(tspan, "tspan")
+        node.text = part
+        kern = index % 2 == 1 and not part.isspace()
+        svg_utils.add_style(
+            node, "font-feature-settings", f"'palt' 0, 'chws' 0, 'kern' {int(kern)}"
+        )
+
+
 def _needs_whitespace_preservation(text: str) -> bool:
     """Check if text needs whitespace preservation.
 
@@ -1031,6 +1057,11 @@ class TextConverter(ConverterProtocol):
         kerning_limits = manual_kerning_limits(
             self.psd, layer, text_setting, paragraphs
         )
+        saved_offsets = (
+            saved_punctuation_offsets(self.psd, layer, text_setting, paragraphs)
+            if not self.text_letter_spacing_offset
+            else {}
+        )
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -1173,6 +1204,15 @@ class TextConverter(ConverterProtocol):
                 paragraph_offset_y += advance[1] or 0.0
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
+                if i in saved_offsets:
+                    dx = []
+                    for value in saved_offsets[i]:
+                        rounded = svg_utils.num2str(value)
+                        dx.append("0" if rounded == "-0" else rounded)
+                    while dx and dx[-1] == "0":
+                        dx.pop()
+                    if dx:
+                        paragraph_node.set("dx", " ".join(dx))
                 previous_font_size: float | None = None
                 final_span: EmittedSpan | None = None
                 alignment_reference_size = self._alignment_reference_size(
@@ -1187,6 +1227,7 @@ class TextConverter(ConverterProtocol):
                         text_element_scale=text_element_scale,
                         kerning_reference_size=previous_font_size,
                         kerning_limit=kerning_limits.get(span.start),
+                        positioned=i in saved_offsets,
                         alignment_reference_size=alignment_reference_size,
                     )
                     # Manual kerning belongs to the boundary before the current
@@ -1642,6 +1683,7 @@ class TextConverter(ConverterProtocol):
         kerning_reference_size: float | None = None,
         alignment_reference_size: float | None = None,
         kerning_limit: float | None = None,
+        positioned: bool = False,
     ) -> EmittedSpan:
         """Add a text span to the paragraph node.
 
@@ -1658,6 +1700,7 @@ class TextConverter(ConverterProtocol):
             alignment_reference_size: Largest em box in the paragraph, which
                 character alignment aligns this span to, or None to leave the
                 span where SVG puts it.
+            positioned: Whether the line uses saved glyph spacing.
             kerning_limit: Maximum tightening in thousandths of the preceding
                 character's em, if known.
 
@@ -1751,12 +1794,12 @@ class TextConverter(ConverterProtocol):
         if style.strikethrough:
             svg_utils.append_attribute(tspan, "text-decoration", "line-through")
 
-        # Photoshop applies proportional alternate metrics to Japanese fonts when
-        # automatic metrics kerning is enabled. These OpenType features are off by
-        # default in browsers, so request the horizontal or vertical variant.
-        feature = self._get_proportional_metrics_feature(text_setting, span)
-        if feature is not None:
-            svg_utils.add_style(tspan, "font-feature-settings", f"'{feature}'")
+        if positioned:
+            _apply_saved_spacing(tspan)
+        else:
+            feature = self._get_proportional_metrics_feature(text_setting, span)
+            if feature is not None:
+                svg_utils.add_style(tspan, "font-feature-settings", f"'{feature}'")
 
         # Apply ligature settings using font-variant-ligatures
         # Photoshop defaults to ligatures=True (common ligatures enabled)

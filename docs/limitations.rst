@@ -586,7 +586,29 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * Uses metrics kerning automatically via the CSS ``font-kerning: auto`` property (browser default)
 * Applies the font's built-in kerning tables without optical adjustments
 * Enables the OpenType ``palt`` feature for horizontal Japanese text and ``vpal``
-  for vertical Japanese text when ``AutoKerning`` is enabled
+  for vertical Japanese text when ``AutoKerning`` is enabled.
+* Native SVG can use Photoshop's saved ``Txt2`` positions for left-aligned
+  horizontal point text with Japanese punctuation. A line qualifies when
+  all of the following conditions hold.
+
+  * The layer transform only translates the text.
+  * The line has one unscaled Japanese style run with automatic kerning
+    and no custom spacing.
+  * The saved positions match the text with one glyph per character.
+
+  Eligible lines keep their original ``x`` and use relative ``dx`` offsets.
+  The calculation assumes a one-em advance for wide and fullwidth characters
+  and uses saved advances for curly quotes. Other characters keep their
+  rendered advances, so substitute fonts can change the result.
+  Other lines use the font's metrics.
+
+  On eligible lines, psd2svg disables automatic punctuation trimming,
+  ``palt`` and ``chws``. Pair kerning follows two rules.
+
+  * Enable ``kern`` for runs of at least two printable ASCII characters or
+    curly quotes that contain at least one non-space character.
+  * Disable ``kern`` everywhere else, including runs of spaces.
+
 * Native SVG uses ``dx`` and ``dy`` for manual kerning. For horizontal text,
   psd2svg limits negative kerning using the preceding character's advance
   saved in Photoshop's ``Txt2`` data. Negative tracking reduces the available
@@ -659,8 +681,9 @@ spacing throughout the text, it cannot selectively correct a final-glyph
 **Technical Notes:**
 
 * The ``auto_kerning`` property reads the ``AutoKerning`` value from PSD EngineData
-* For Japanese runs with that value enabled, browser output requests ``palt`` or
-  ``vpal``; Photoshop optical kerning remains outside the scope of this mapping
+* For Japanese runs with automatic kerning and no saved glyph offsets,
+  browser output requests ``palt`` or ``vpal``. This does not reproduce Photoshop's
+  optical kerning algorithm.
 * SVG 1.1: ``kerning="auto"`` attribute enables kerning (default)
 * SVG 2.0/CSS: ``font-kerning: auto`` property enables kerning (browser default)
 * The horizontal limit applies only between characters on the same line.

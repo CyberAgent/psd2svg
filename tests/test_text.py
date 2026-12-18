@@ -3510,6 +3510,186 @@ def test_text_japanese_notosans_cjk_jp() -> None:
     assert font_family is not None, "font-family should be set"
 
 
+_PUNCTUATION_FIXTURE = "texts/point-japanese-punctuation.psd"
+
+
+_LATIN_PAIRS_FIXTURE = "texts/point-japanese-latin-pairs.psd"
+
+
+def test_saved_spacing_normalizes_rounded_negative_zero() -> None:
+    psd = PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    records = saved_lines(psd, layer, TypeSetting(layer._data))
+    assert records is not None
+    # Add subpixel noise to a trailing zero and to a zero before a real offset.
+    records[1]["6"][0]["6"][0]["21"]["1"][1] = Float(24.9999)
+    records[3]["6"][0]["6"][0]["21"]["1"][1] = Float(49.9999)
+    converter = Converter(psd)
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert lines[1].get("dx") == "-25"
+    assert lines[3].get("dx") == "0 0 -25"
+
+
+def test_saved_spacing_excludes_space_only_runs() -> None:
+    span = ET.Element("tspan")
+    span.text = "木  「Hello World」"
+    text_module._apply_saved_spacing(span)
+    assert "".join(span.itertext()) == "木  「Hello World」"
+    assert [
+        text for text, style in _font_feature_settings(span) if "'kern' 1" in style
+    ] == ["Hello World"]
+
+
+def test_saved_japanese_punctuation_latin_pairs() -> None:
+    svg = convert_psd_to_svg(_LATIN_PAIRS_FIXTURE)
+    lines = svg.findall(".//text/tspan")
+    off = "'palt' 0, 'chws' 0, 'kern' 0"
+    on = "'palt' 0, 'chws' 0, 'kern' 1"
+    for line, mark in zip(lines[:4], "：；，．", strict=True):
+        assert _font_feature_settings(line) == [(f"木{mark}木", off)]
+    assert lines[4].get("dx") == "0 25 0 0 0 0 25"
+    assert _font_feature_settings(lines[4]) == [("木", off), ("‘abc’", on), ("木", off)]
+    assert lines[7].get("dx") == "0 12.5 0 0 0 0 12.5"
+    assert _font_feature_settings(lines[8]) == [("“Hello, world!”", on)]
+    assert _font_feature_settings(lines[9]) == [
+        ("木", off),
+        ("To", on),
+        ("「東京」", off),
+        ("AV", on),
+    ]
+    assert "".join(lines[9].itertext()) == "木To「東京」AV"
+
+
+@pytest.mark.parametrize("case", ["missing", "short", "zero", "nan"])
+def test_invalid_quote_width_falls_back_per_line(case: str) -> None:
+    psd = PSDImage.open(get_fixture(_LATIN_PAIRS_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    records = saved_lines(psd, layer, TypeSetting(layer._data))
+    assert records is not None
+    metrics = records[4]["6"][0]["15"]["7"]
+    if case == "missing":
+        del metrics["7"]
+    elif case == "short":
+        metrics["7"].pop()
+    elif case == "zero":
+        metrics["7"][1] = metrics["7"][0]
+    else:
+        metrics["7"][1] = Float(float("nan"))
+    converter = Converter(psd)
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert _font_feature_settings(lines[4]) == [("木‘abc’木", "'palt'")]
+    assert lines[4].get("dx") is None
+    assert lines[7].get("dx") == "0 12.5 0 0 0 0 12.5"
+
+
+def test_saved_japanese_punctuation_positions() -> None:
+    """Photoshop 2026 places the same bracket differently after a space."""
+    converter = Converter(PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE)))
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert all(line.get("x") == "100" for line in lines)
+    assert [(line.text, line.get("dx")) for line in lines] == [
+        ("木『木", None),
+        ("『木", "-25"),
+        ("木 『木", "0 0 -25"),
+        ("木』『木", "0 0 -25"),
+        ("木』木", None),
+        ("木！木", "0 -14 -14"),
+        ("A『木", None),
+    ]
+    assert _font_feature_settings(converter.svg) == [
+        (None, "'palt' 0, 'chws' 0, 'kern' 0")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("effect", "selector"),
+    [
+        ("pattern-overlay-1", ".//rect[@id='patternfill']"),
+        ("gradient-overlay-7", ".//filter[@id='gradientoverlay']"),
+    ],
+)
+def test_single_line_punctuation_overlay_origin(effect: str, selector: str) -> None:
+    """The first glyph is shifted left, but overlays use the layer origin."""
+    psd = PSDImage.open(get_fixture("texts/point-japanese-punctuation-single.psd"))
+    converter = Converter(psd)
+    converter.build()
+    text = converter.svg.find(".//text")
+    assert text is not None and text.text == "『木『『木"
+    assert text.get("x") == "100"
+    assert text.get("dx") == "-25 0 0 -25"
+    text.set("id", "target")
+    source = PSDImage.open(get_fixture(f"effects/{effect}.psd"))
+    layer = next(item for item in source.descendants() if item.effects)
+    with converter.set_current(converter.svg):
+        converter.apply_overlay_effects(layer, text)
+    overlay = converter.svg.find(selector)
+    assert overlay is not None
+    assert (overlay.get("x"), overlay.get("y")) == ("100", "80")
+
+
+@requires_playwright
+@pytest.mark.skipif(
+    not has_font("Kozuka Gothic Pr6N"), reason="Kozuka Gothic Pr6N missing"
+)
+def test_japanese_punctuation_matches_photoshop() -> None:
+    """Check the bracket and the following glyph against the saved composite."""
+    psd = PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE))
+    composite = psd.topil()
+    assert composite is not None
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = SVGDocument.from_psd(psd).rasterize(rasterizer=rasterizer)
+
+    def glyph_starts(image: Image.Image) -> list[list[int]]:
+        # Each row is 100 px high and the glyphs have disjoint ink columns.
+        rows = np.split(np.asarray(image.convert("L")) < 128, 7)
+        return [
+            np.flatnonzero(
+                np.diff(row.any(axis=0).astype(int), prepend=0) == 1
+            ).tolist()
+            for row in rows
+        ]
+
+    for actual, expected in zip(
+        glyph_starts(rendered), glyph_starts(composite), strict=True
+    ):
+        assert actual == pytest.approx(expected, abs=2)
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "offset", "count", "nan", "short", "spacing"]
+)
+def test_japanese_punctuation_fallback(case: str) -> None:
+    psd = PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    records = saved_lines(psd, layer, TypeSetting(layer._data))
+    assert records is not None
+    segment = records[0]["6"][0]
+    xs = segment["6"][0]["21"]["1"]
+    if case == "missing":
+        assert psd.tagged_blocks is not None
+        del psd.tagged_blocks[Tag.TEXT_ENGINE_DATA]
+    elif case == "offset":
+        segment["16"] = Integer(1)
+    elif case == "count":
+        segment["15"]["2"] = Integer(2)
+    elif case == "nan":
+        xs[1] = Float(float("nan"))
+    elif case == "short":
+        xs.pop()
+    converter = Converter(
+        psd, text_letter_spacing_offset=1.0 if case == "spacing" else 0.0
+    )
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert lines[0].get("x") == "100"
+    assert _font_feature_settings(converter.svg)[0][1] == "'palt'"
+    if case not in {"missing", "spacing"}:
+        assert lines[1].get("dx") == "-25"
+
+
 def test_text_japanese_horizontal_auto_kerning_uses_palt() -> None:
     """Horizontal Japanese text with automatic kerning requests palt."""
     _, text_setting = _first_text_setting("texts/fonts-notosans-cjk-jp.psd")

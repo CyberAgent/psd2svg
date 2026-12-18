@@ -12,6 +12,7 @@ from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
 from psd2svg.core.typesetting import (
     FontBaseline,
     FontCaps,
+    Justification,
     Paragraph,
     ShapeType,
     StyleSheet,
@@ -88,6 +89,105 @@ def has_optical_kerning(psd: PSDImage, layer: TypeLayer, setting: TypeSetting) -
         return any(run["0"]["0"]["6"].get("11") == _OPTICAL_KERNING for run in runs)
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return False
+
+
+_JAPANESE_PUNCTUATION = frozenset(
+    "「」『』（）【】〈〉《》〔〕［］｛｝。、・！？：；，．“”‘’"
+)
+
+
+def saved_punctuation_offsets(
+    psd: PSDImage, layer: TypeLayer, setting: TypeSetting, paragraphs: list[Paragraph]
+) -> dict[int, list[float]]:
+    """Compute relative SVG offsets for simple Japanese point-text lines."""
+    if (
+        setting.shape_type != ShapeType.POINT
+        or not setting.transform.is_translation_only()
+        or _JAPANESE_PUNCTUATION.isdisjoint(setting.text)
+    ):
+        return {}
+    records = saved_lines(psd, layer, setting)
+    if not isinstance(records, EngineList) or len(records) != len(paragraphs):
+        return {}
+
+    offsets: dict[int, list[float]] = {}
+    for index, paragraph in enumerate(paragraphs):
+        if paragraph.justification != Justification.LEFT or len(paragraph.spans) != 1:
+            continue
+        span = paragraph.spans[0]
+        style = span.style
+        text = span.text.removesuffix("\r")
+        if (
+            _JAPANESE_PUNCTUATION.isdisjoint(text)
+            or not style.auto_kerning
+            or not setting.is_japanese_font(style.font)
+            or style.horizontal_scale != 1
+            or style.vertical_scale != 1
+            or style.font_caps != FontCaps.NORMAL
+            or style.font_baseline != FontBaseline.ROMAN
+            or style.kerning
+            or style.tracking
+            or style.tsume
+            or any(
+                unicodedata.category(c)[0] in "CM"
+                or unicodedata.bidirectional(c) in {"R", "AL", "AN"}
+                for c in text
+            )
+        ):
+            continue
+        try:
+            line = records[index]
+            (segment,) = line["6"]
+            (group,) = segment["6"]
+            counts = segment["15"]
+            # G/21/1 contains placed origins, G/21/4 optional unshifted origins.
+            glyphs = group["21"]
+            xs = glyphs["1"]
+            unshifted = glyphs.get("4", xs)
+            n = len(span.text)
+            if (
+                line["99"] != "L"
+                or segment["99"] != "S"
+                or group["99"] != "G"
+                or int(segment.get("16", segment.get("20"))) != span.start
+                or setting.text[span.start : span.end] != span.text
+                or not (int(counts["0"]) == int(counts["2"]) == len(glyphs["0"]) == n)
+                or not isinstance(xs, EngineList)
+                or len(xs) != n + 1
+                or not isinstance(unshifted, EngineList)
+                or len(unshifted) != len(xs)
+            ):
+                continue
+            # With palt off, a full-width Japanese character advances one em.
+            # Curly quotes can have extra space on either side. Their saved
+            # cumulative advances separate that spacing from the quote width.
+            dx = [float(xs[0])]
+            for j, previous in enumerate(text[:-1], 1):
+                if unicodedata.east_asian_width(previous) in {"W", "F"}:
+                    delta = float(xs[j]) - float(xs[j - 1]) - style.font_size
+                elif previous in "‘’“”":
+                    ends = counts["7"]["7"]
+                    if not isinstance(ends, EngineList) or len(ends) != n:
+                        break
+                    width = float(ends[j - 1]) - (float(ends[j - 2]) if j > 1 else 0.0)
+                    if not math.isfinite(width) or width <= 0:
+                        break
+                    delta = float(xs[j]) - float(xs[j - 1]) - width
+                else:
+                    delta = float(xs[j]) - float(unshifted[j])
+                dx.append(delta)
+            if len(dx) == len(text) and all(math.isfinite(value) for value in dx):
+                offsets[index] = dx
+        except (
+            AttributeError,
+            IndexError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+        ):
+            continue
+    return offsets
 
 
 def _kerning_advance(char: str, saved: float | None) -> float | None:
