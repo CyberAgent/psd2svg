@@ -3722,8 +3722,88 @@ def test_text_japanese_disabled_auto_kerning_drops_palt() -> None:
     text_node = svg.find(".//text")
     assert text_node is not None
     assert "".join(text_node.itertext()) == "美しい日本語"
-    # Only the automatically kerned first character keeps proportional metrics.
-    assert _font_feature_settings(svg) == [("美", "'palt'")]
+    # Txt2 marks the entire range as manual, including the first character.
+    assert _font_feature_settings(svg) == []
+
+
+def test_palt_follows_saved_kerning_modes_at_manual_boundaries() -> None:
+    """Photoshop 27.11, Noto Sans CJK JP 32 px. Each layer has one manual pair."""
+    svg = convert_psd_to_svg("texts/palt-boundaries.psd")
+    lines = svg.findall(".//text")
+    expected = [
+        ("２１２１", ["１２１"]),
+        ("２１２１", ["２１"]),
+        ("２１２１", ["２", "１"]),
+        ("しいうえ", ["し", "え"]),
+        ("，．２１", ["２１"]),
+        (",.21", ["21"]),
+        ("，．２１", ["２１"]),
+        ("木『テスト』", ["テスト"]),
+        ("。あ、い。", ["い"]),
+        ("木！１２木", ["！１２木"]),
+        ("木？１２木", ["？１２木"]),
+        ("「特価」１２", ["「", "価", "１２"]),
+        ("ＡＢＣ１２", ["Ａ", "１２"]),
+        ("ａｂｃｄｅ", ["ｃｄｅ"]),
+        ("木％１２木", ["％１２木"]),
+    ]
+    for line, (source, runs) in zip(lines, expected, strict=True):
+        assert "".join(line.itertext()) == source
+        assert _font_feature_settings(line) == [(run, "'palt'") for run in runs]
+
+
+@requires_playwright
+@requires_noto_sans_cjk
+def test_palt_digit_and_punctuation_positions_match_photoshop() -> None:
+    """Check both edges of each digit for all three manual pair positions."""
+    psd = PSDImage.open(get_fixture("texts/palt-boundaries.psd"))
+    composite = psd.topil()
+    assert composite is not None
+    svg = SVGDocument.from_psd(psd).tostring(embed_fonts=True)
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = rasterizer.from_string(svg)
+
+    def edges(image: Image.Image, top: int) -> list[int]:
+        ink = np.asarray(image.convert("L"))[top : top + 50] < 128
+        columns = np.flatnonzero(ink.any(axis=0))
+        digits = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)
+        assert len(digits) == 4
+        return [int(x) for digit in digits for x in (digit[0], digit[-1])]
+
+    for top in (0, 50, 100):
+        assert edges(rendered, top) == pytest.approx(edges(composite, top), abs=2)
+    # Check the outer ink edges of lines with punctuation, including marks
+    # that retain metrics kerning (！, ？ and paragraph-initial 「).
+    for top in range(150, psd.height, 50):
+        box = (0, top, psd.width, top + 50)
+        assert _ink_column_span(rendered.crop(box)) == pytest.approx(
+            _ink_column_span(composite.crop(box)), abs=2
+        )
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "stale", "truncated", "optical", "unknown"]
+)
+def test_palt_without_usable_character_modes_keeps_pair_flags(case: str) -> None:
+    psd = PSDImage.open(get_fixture("texts/palt-boundaries.psd"))
+    assert psd.tagged_blocks is not None
+    if case == "missing":
+        del psd.tagged_blocks[Tag.TEXT_ENGINE_DATA]
+    else:
+        layer = next(item for item in psd if isinstance(item, TypeLayer))
+        index = int(layer._data.text_data[b"TextIndex"])
+        story = psd.tagged_blocks.get_data(Tag.TEXT_ENGINE_DATA)["1"]["1"][index]["0"]
+        run = story["6"]["0"][0]
+        if case == "stale":
+            story["0"] = EngineString("edited")
+        elif case == "truncated":
+            run["1"] = Integer(0)
+        else:
+            run["0"]["0"]["6"]["11"] = Integer(2 if case == "optical" else 9)
+    converter = Converter(psd)
+    converter.build()
+    first = converter.svg.findall(".//text")[0]
+    assert _font_feature_settings(first) == [("２", "'palt'"), ("２１", "'palt'")]
 
 
 def test_text_japanese_vertical_auto_kerning_uses_vpal() -> None:
