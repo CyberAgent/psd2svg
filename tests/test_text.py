@@ -3752,6 +3752,36 @@ def test_palt_follows_saved_kerning_modes_at_manual_boundaries() -> None:
         assert _font_feature_settings(line) == [(run, "'palt'") for run in runs]
 
 
+@pytest.mark.parametrize("kerning", [100, -100])
+def test_palt_split_keeps_manual_kerning_only_at_original_boundary(
+    kerning: int,
+) -> None:
+    psd = PSDImage.open(get_fixture("texts/palt-boundaries.psd"))
+    layer = next(
+        item
+        for item in psd
+        if isinstance(item, TypeLayer) and item.text == "木『テスト』"
+    )
+    # The final run covers テスト』. Only the closing bracket loses palt.
+    run = layer.engine_dict["StyleRun"]["RunArray"][-1]
+    data = run["StyleSheet"]["StyleSheetData"]
+    data["Kerning"] = Integer(kerning)
+
+    converter = Converter(psd)
+    converter.build()
+    line = next(
+        node
+        for node in converter.svg.iter("text")
+        if "".join(node.itertext()) == layer.text
+    )
+    assert _font_feature_settings(line) == [("テスト", "'palt'")]
+    offsets = [
+        (node.text, node.get("dx")) for node in line.iter() if "dx" in node.attrib
+    ]
+    assert offsets == [("テスト", str(32 * kerning / 1000))]
+    assert data["Kerning"] == kerning
+
+
 @requires_playwright
 @requires_noto_sans_cjk
 def test_palt_digit_and_punctuation_positions_match_photoshop() -> None:
