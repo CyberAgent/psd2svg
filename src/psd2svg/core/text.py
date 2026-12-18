@@ -898,8 +898,9 @@ def _apply_saved_spacing(tspan: ET.Element) -> None:
             continue
         node = tspan if part == text else ET.SubElement(tspan, "tspan")
         node.text = part
+        kern = index % 2 == 1 and not part.isspace()
         svg_utils.add_style(
-            node, "font-feature-settings", f"'palt' 0, 'chws' 0, 'kern' {index % 2}"
+            node, "font-feature-settings", f"'palt' 0, 'chws' 0, 'kern' {int(kern)}"
         )
 
 
@@ -1204,7 +1205,10 @@ class TextConverter(ConverterProtocol):
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
                 if i in saved_offsets:
-                    dx = [svg_utils.num2str(value) for value in saved_offsets[i]]
+                    dx = []
+                    for value in saved_offsets[i]:
+                        rounded = svg_utils.num2str(value)
+                        dx.append("0" if rounded == "-0" else rounded)
                     while dx and dx[-1] == "0":
                         dx.pop()
                     if dx:

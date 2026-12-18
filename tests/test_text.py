@@ -3516,6 +3516,31 @@ _PUNCTUATION_FIXTURE = "texts/point-japanese-punctuation.psd"
 _LATIN_PAIRS_FIXTURE = "texts/point-japanese-latin-pairs.psd"
 
 
+def test_saved_spacing_normalizes_rounded_negative_zero() -> None:
+    psd = PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    records = saved_lines(psd, layer, TypeSetting(layer._data))
+    assert records is not None
+    # Add subpixel noise to a trailing zero and to a zero before a real offset.
+    records[1]["6"][0]["6"][0]["21"]["1"][1] = Float(24.9999)
+    records[3]["6"][0]["6"][0]["21"]["1"][1] = Float(49.9999)
+    converter = Converter(psd)
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert lines[1].get("dx") == "-25"
+    assert lines[3].get("dx") == "0 0 -25"
+
+
+def test_saved_spacing_excludes_space_only_runs() -> None:
+    span = ET.Element("tspan")
+    span.text = "木  「Hello World」"
+    text_module._apply_saved_spacing(span)
+    assert "".join(span.itertext()) == "木  「Hello World」"
+    assert [
+        text for text, style in _font_feature_settings(span) if "'kern' 1" in style
+    ] == ["Hello World"]
+
+
 def test_saved_japanese_punctuation_latin_pairs() -> None:
     svg = convert_psd_to_svg(_LATIN_PAIRS_FIXTURE)
     lines = svg.findall(".//text/tspan")
