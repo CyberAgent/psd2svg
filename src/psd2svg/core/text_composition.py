@@ -2,6 +2,7 @@
 
 import math
 import unicodedata
+from dataclasses import replace
 
 from psd_tools import PSDImage
 from psd_tools.api.layers import TypeLayer
@@ -15,6 +16,7 @@ from psd2svg.core.typesetting import (
     Justification,
     Paragraph,
     ShapeType,
+    Span,
     StyleSheet,
     TypeSetting,
     WritingDirection,
@@ -66,34 +68,123 @@ def saved_lines(
 
 
 _OPTICAL_KERNING = 2
+_OPENING_BRACKETS = frozenset("「『（【〈《〔［｛")
+_FIXED_PUNCTUATION = _OPENING_BRACKETS | frozenset("」』）】〉》〕］｝。、・：；，．")
+_JAPANESE_PUNCTUATION = _FIXED_PUNCTUATION | frozenset("！？“”‘’")
+
+
+def _style_runs(
+    psd: PSDImage, layer: TypeLayer, setting: TypeSetting
+) -> EngineList | None:
+    """Only use Txt2 style runs from a story matching the layer text."""
+    if psd.tagged_blocks is None:
+        return None
+    try:
+        data = psd.tagged_blocks.get_data(Tag.TEXT_ENGINE_DATA)
+        index = int(layer._data.text_data[b"TextIndex"])
+        if data is None or index < 0:
+            return None
+        story = data["1"]["1"][index]
+        if story["0"]["0"].value != setting.text:
+            return None
+        runs = story["0"]["6"]["0"]
+        return runs if isinstance(runs, EngineList) else None
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return None
 
 
 def has_optical_kerning(psd: PSDImage, layer: TypeLayer, setting: TypeSetting) -> bool:
-    """Whether a style run uses optical kerning (Txt2 ``/11`` == 2).
-
-    A story whose text differs from the layer's is stale and ignored.
-    """
-    if psd.tagged_blocks is None:
+    """Whether a style run uses optical kerning (Txt2 ``/11`` == 2)."""
+    runs = _style_runs(psd, layer, setting)
+    if runs is None:
         return False
     try:
-        data = psd.tagged_blocks.get_data(Tag.TEXT_ENGINE_DATA)
-        if data is None:
-            return False
-        index = int(layer._data.text_data[b"TextIndex"])
-        if index < 0:
-            return False
-        story = data["1"]["1"][index]
-        if story["0"]["0"].value != setting.text:
-            return False
-        runs = story["0"]["6"]["0"]
         return any(run["0"]["0"]["6"].get("11") == _OPTICAL_KERNING for run in runs)
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return False
 
 
-_JAPANESE_PUNCTUATION = frozenset(
-    "「」『』（）【】〈〉《》〔〕［］｛｝。、・！？：；，．“”‘’"
-)
+def _saved_palt_flags(runs: EngineList, text: str) -> bytearray | None:
+    """Map Txt2 manual (0) and metrics (1) runs to horizontal palt flags."""
+    length = len(text)
+    modes = bytearray()
+    try:
+        for run in runs:
+            count = run["1"].value
+            mode = run["0"]["0"]["6"]["11"].value
+            if (
+                not isinstance(count, int)
+                or not 0 < count <= length - len(modes)
+                or mode not in (0, 1)
+            ):
+                return None
+            modes.extend(bytes([mode]) * count)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
+    if len(modes) != length:
+        return None
+    for index, char in enumerate(text):
+        if char == "\r" and index:
+            # The paragraph terminator should not introduce an empty tspan.
+            modes[index] = modes[index - 1]
+        elif char in _FIXED_PUNCTUATION:
+            # Photoshop trims the leading space of a paragraph-initial opener.
+            modes[index] = int(
+                char in _OPENING_BRACKETS and (not index or text[index - 1] == "\r")
+            )
+    return modes
+
+
+def apply_saved_palt(
+    psd: PSDImage, layer: TypeLayer, setting: TypeSetting, paragraphs: list[Paragraph]
+) -> None:
+    """Intersect character kerning modes with EngineData's pair-based styles."""
+    text = setting.text
+    if (
+        setting.writing_direction != WritingDirection.HORIZONTAL_TB
+        or setting.has_warp()
+    ):
+        return
+    modes = None
+    for paragraph in paragraphs:
+        flags = {
+            span.style.auto_kerning
+            for span in paragraph
+            if span.text.strip("\r") and setting.is_japanese_font(span.style.font)
+        }
+        if len(flags) < 2:
+            continue
+        if modes is None:
+            runs = _style_runs(psd, layer, setting)
+            # Txt2 measures UTF-16 units, while spans use Python string indices.
+            if runs is None or any(ord(c) > 0xFFFF for c in text):
+                return
+            modes = _saved_palt_flags(runs, text)
+            if modes is None:
+                return
+        spans: list[Span] = []
+        for span in paragraph:
+            if (
+                not setting.is_japanese_font(span.style.font)
+                or not span.text
+                or not 0 <= span.start < span.end <= len(modes)
+                or text[span.start : span.end] != span.text
+            ):
+                spans.append(span)
+                continue
+            start = span.start
+            while start < span.end:
+                mode = modes[start]
+                stop = modes.find(1 - mode, start, span.end)
+                if stop < 0:
+                    stop = span.end
+                # Manual spacing belongs only to the original run boundary.
+                style = replace(span.style, saved_palt=bool(mode))
+                if start != span.start and style.kerning:
+                    style.style_sheet_data = {**style.style_sheet_data, "Kerning": 0}
+                spans.append(Span(start, stop, text[start:stop], style))
+                start = stop
+        paragraph.spans = spans
 
 
 def saved_punctuation_offsets(

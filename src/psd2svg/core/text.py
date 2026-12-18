@@ -39,6 +39,7 @@ from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
 from psd2svg.core.text_composition import (
+    apply_saved_palt,
     has_optical_kerning,
     manual_kerning_limits,
     saved_punctuation_offsets,
@@ -1037,6 +1038,7 @@ class TextConverter(ConverterProtocol):
         )
 
         source = _logical_paragraphs(list(text_setting))
+        apply_saved_palt(self.psd, layer, text_setting, source)
         wraps = saved_wraps(self.psd, layer, text_setting, source)
         if not wraps and text_setting.shape_type == ShapeType.BOUNDING_BOX:
             self.report(
@@ -1434,6 +1436,7 @@ class TextConverter(ConverterProtocol):
             svg_utils.set_attribute(foreign_obj, "transform", transform.to_svg_matrix())
 
         paragraphs = _logical_paragraphs(list(text_setting))
+        apply_saved_palt(self.psd, layer, text_setting, paragraphs)
         wraps = saved_wraps(self.psd, layer, text_setting, paragraphs)
         if wraps:
             paragraphs = paragraphs[: len(wraps)]
@@ -1665,6 +1668,8 @@ class TextConverter(ConverterProtocol):
         text_setting: TypeSetting, span: Span
     ) -> str | None:
         """Get the OpenType proportional-metrics feature for a text span."""
+        if span.style.saved_palt is not None:
+            return "palt" if span.style.saved_palt else None
         if not span.style.auto_kerning or not text_setting.is_japanese_font(
             span.style.font
         ):
