@@ -38,7 +38,10 @@ from psd_tools.api import layers
 from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol
 from psd2svg.core.font_utils import FontInfo
-from psd2svg.core.text_composition import manual_kerning_limits
+from psd2svg.core.text_composition import (
+    manual_kerning_limits,
+    saved_punctuation_positions,
+)
 from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
     FontBaseline,
@@ -1025,6 +1028,11 @@ class TextConverter(ConverterProtocol):
         kerning_limits = manual_kerning_limits(
             self.psd, layer, text_setting, paragraphs
         )
+        saved_positions = (
+            saved_punctuation_positions(self.psd, layer, text_setting, paragraphs)
+            if not self.text_letter_spacing_offset
+            else {}
+        )
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -1167,6 +1175,13 @@ class TextConverter(ConverterProtocol):
                 paragraph_offset_y += advance[1] or 0.0
                 origin_x += paragraph_offset_x
                 origin_y += paragraph_offset_y
+                if i in saved_positions:
+                    paragraph_node.set(
+                        "x",
+                        svg_utils.seq2str(
+                            [origin_x + x for x in saved_positions[i]], sep=" "
+                        ),
+                    )
                 previous_font_size: float | None = None
                 final_span: EmittedSpan | None = None
                 alignment_reference_size = self._alignment_reference_size(
@@ -1181,6 +1196,7 @@ class TextConverter(ConverterProtocol):
                         text_element_scale=text_element_scale,
                         kerning_reference_size=previous_font_size,
                         kerning_limit=kerning_limits.get(span.start),
+                        positioned=i in saved_positions,
                         alignment_reference_size=alignment_reference_size,
                     )
                     # Manual kerning belongs to the boundary before the current
@@ -1636,6 +1652,7 @@ class TextConverter(ConverterProtocol):
         kerning_reference_size: float | None = None,
         alignment_reference_size: float | None = None,
         kerning_limit: float | None = None,
+        positioned: bool = False,
     ) -> EmittedSpan:
         """Add a text span to the paragraph node.
 
@@ -1652,6 +1669,7 @@ class TextConverter(ConverterProtocol):
             alignment_reference_size: Largest em box in the paragraph, which
                 character alignment aligns this span to, or None to leave the
                 span where SVG puts it.
+            positioned: Whether the paragraph supplies absolute glyph origins.
             kerning_limit: Maximum tightening in thousandths of the preceding
                 character's em, if known.
 
@@ -1745,12 +1763,15 @@ class TextConverter(ConverterProtocol):
         if style.strikethrough:
             svg_utils.append_attribute(tspan, "text-decoration", "line-through")
 
-        # Photoshop applies proportional alternate metrics to Japanese fonts when
-        # automatic metrics kerning is enabled. These OpenType features are off by
-        # default in browsers, so request the horizontal or vertical variant.
-        feature = self._get_proportional_metrics_feature(text_setting, span)
-        if feature is not None:
-            svg_utils.add_style(tspan, "font-feature-settings", f"'{feature}'")
+        if positioned:
+            # Saved origins already account for kerning and punctuation spacing.
+            svg_utils.add_style(
+                tspan, "font-feature-settings", "'palt' 0, 'chws' 0, 'kern' 0"
+            )
+        else:
+            feature = self._get_proportional_metrics_feature(text_setting, span)
+            if feature is not None:
+                svg_utils.add_style(tspan, "font-feature-settings", f"'{feature}'")
 
         # Apply ligature settings using font-variant-ligatures
         # Photoshop defaults to ligatures=True (common ligatures enabled)

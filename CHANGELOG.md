@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Preserve Photoshop’s Japanese punctuation spacing in simple horizontal point text** (#565)
+
 - **Native SVG preserves Photoshop line breaks and baselines in supported paragraph text boxes** (#534)
 
 - **Load fonts from percent-encoded file URLs in resvg** (#558)

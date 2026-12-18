@@ -12,6 +12,7 @@ from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
 from psd2svg.core.typesetting import (
     FontBaseline,
     FontCaps,
+    Justification,
     Paragraph,
     ShapeType,
     StyleSheet,
@@ -62,6 +63,85 @@ def saved_lines(
         return frame["6"]
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
         return None
+
+
+_JAPANESE_PUNCTUATION = frozenset("「」『』（）【】〈〉《》〔〕［］｛｝。、・！？“”‘’")
+
+
+def saved_punctuation_positions(
+    psd: PSDImage, layer: TypeLayer, setting: TypeSetting, paragraphs: list[Paragraph]
+) -> dict[int, list[float]]:
+    """Read local glyph origins for simple Japanese point-text lines."""
+    if (
+        setting.shape_type != ShapeType.POINT
+        or not setting.transform.is_translation_only()
+        or _JAPANESE_PUNCTUATION.isdisjoint(setting.text)
+    ):
+        return {}
+    records = saved_lines(psd, layer, setting)
+    if not isinstance(records, EngineList) or len(records) != len(paragraphs):
+        return {}
+
+    positions: dict[int, list[float]] = {}
+    for index, paragraph in enumerate(paragraphs):
+        # SVG starts a new anchored chunk at every absolute x.
+        if paragraph.justification != Justification.LEFT or len(paragraph.spans) != 1:
+            continue
+        span = paragraph.spans[0]
+        style = span.style
+        text = span.text.removesuffix("\r")
+        if (
+            _JAPANESE_PUNCTUATION.isdisjoint(text)
+            or not style.auto_kerning
+            or not setting.is_japanese_font(style.font)
+            or style.horizontal_scale != 1
+            or style.vertical_scale != 1
+            or style.font_caps != FontCaps.NORMAL
+            or style.font_baseline != FontBaseline.ROMAN
+            or style.kerning
+            or style.tracking
+            or style.tsume
+            or any(
+                unicodedata.category(c)[0] in "CM"
+                or unicodedata.bidirectional(c) in {"R", "AL", "AN"}
+                for c in text
+            )
+        ):
+            continue
+        try:
+            line = records[index]
+            (segment,) = line["6"]
+            (group,) = segment["6"]
+            counts = segment["15"]
+            # G/21/1 contains placed origins, including the paragraph return
+            # and a terminal coordinate. S/15/7 contains unadjusted advances.
+            glyphs = group["21"]
+            xs = glyphs["1"]
+            n = len(span.text)
+            if (
+                line["99"] != "L"
+                or segment["99"] != "S"
+                or group["99"] != "G"
+                or int(segment.get("16", segment.get("20"))) != span.start
+                or setting.text[span.start : span.end] != span.text
+                or not (int(counts["0"]) == int(counts["2"]) == len(glyphs["0"]) == n)
+                or not isinstance(xs, EngineList)
+                or len(xs) != n + 1
+            ):
+                continue
+            offsets = [float(xs[j]) for j in range(len(text))]
+            if all(math.isfinite(x) for x in offsets):
+                positions[index] = offsets
+        except (
+            AttributeError,
+            IndexError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+        ):
+            continue
+    return positions
 
 
 def _kerning_advance(char: str, saved: float | None) -> float | None:
