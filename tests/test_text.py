@@ -3507,6 +3507,52 @@ def test_text_japanese_notosans_cjk_jp() -> None:
 _PUNCTUATION_FIXTURE = "texts/point-japanese-punctuation.psd"
 
 
+_LATIN_PAIRS_FIXTURE = "texts/point-japanese-latin-pairs.psd"
+
+
+def test_saved_japanese_punctuation_latin_pairs() -> None:
+    svg = convert_psd_to_svg(_LATIN_PAIRS_FIXTURE)
+    lines = svg.findall(".//text/tspan")
+    off = "'palt' 0, 'chws' 0, 'kern' 0"
+    on = "'palt' 0, 'chws' 0, 'kern' 1"
+    for line, mark in zip(lines[:4], "：；，．", strict=True):
+        assert _font_feature_settings(line) == [(f"木{mark}木", off)]
+    assert lines[4].get("dx") == "0 25 0 0 0 0 25"
+    assert _font_feature_settings(lines[4]) == [("木", off), ("‘abc’", on), ("木", off)]
+    assert lines[7].get("dx") == "0 12.5 0 0 0 0 12.5"
+    assert _font_feature_settings(lines[8]) == [("“Hello, world!”", on)]
+    assert _font_feature_settings(lines[9]) == [
+        ("木", off),
+        ("To", on),
+        ("「東京」", off),
+        ("AV", on),
+    ]
+    assert "".join(lines[9].itertext()) == "木To「東京」AV"
+
+
+@pytest.mark.parametrize("case", ["missing", "short", "zero", "nan"])
+def test_invalid_quote_width_falls_back_per_line(case: str) -> None:
+    psd = PSDImage.open(get_fixture(_LATIN_PAIRS_FIXTURE))
+    layer = next(item for item in psd.descendants() if isinstance(item, TypeLayer))
+    records = saved_lines(psd, layer, TypeSetting(layer._data))
+    assert records is not None
+    metrics = records[4]["6"][0]["15"]["7"]
+    if case == "missing":
+        del metrics["7"]
+    elif case == "short":
+        metrics["7"].pop()
+    elif case == "zero":
+        metrics["7"][1] = metrics["7"][0]
+    else:
+        metrics["7"][1] = Float(float("nan"))
+    converter = Converter(psd)
+    converter.build()
+    lines = converter.svg.findall(".//text/tspan")
+    assert _font_feature_settings(lines[4]) == [("木‘abc’木", "'palt'")]
+    assert lines[4].get("dx") is None
+    assert lines[7].get("dx") == "0 12.5 0 0 0 0 12.5"
+
+
 def test_saved_japanese_punctuation_positions() -> None:
     """Photoshop 2026 places the same bracket differently after a space."""
     converter = Converter(PSDImage.open(get_fixture(_PUNCTUATION_FIXTURE)))

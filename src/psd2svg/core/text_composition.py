@@ -65,7 +65,9 @@ def saved_lines(
         return None
 
 
-_JAPANESE_PUNCTUATION = frozenset("「」『』（）【】〈〉《》〔〕［］｛｝。、・！？“”‘’")
+_JAPANESE_PUNCTUATION = frozenset(
+    "「」『』（）【】〈〉《》〔〕［］｛｝。、・！？：；，．“”‘’"
+)
 
 
 def saved_punctuation_offsets(
@@ -131,16 +133,24 @@ def saved_punctuation_offsets(
             ):
                 continue
             # With palt off, a full-width Japanese character advances one em.
-            # After proportional characters leave the advance to the renderer
-            # and apply only the displacement saved for the current glyph.
+            # Curly quotes can have extra space on either side. Their saved
+            # cumulative advances separate that spacing from the quote width.
             dx = [float(xs[0])]
             for j, previous in enumerate(text[:-1], 1):
                 if unicodedata.east_asian_width(previous) in {"W", "F"}:
                     delta = float(xs[j]) - float(xs[j - 1]) - style.font_size
+                elif previous in "‘’“”":
+                    ends = counts["7"]["7"]
+                    if not isinstance(ends, EngineList) or len(ends) != n:
+                        break
+                    width = float(ends[j - 1]) - (float(ends[j - 2]) if j > 1 else 0.0)
+                    if not math.isfinite(width) or width <= 0:
+                        break
+                    delta = float(xs[j]) - float(xs[j - 1]) - width
                 else:
                     delta = float(xs[j]) - float(unshifted[j])
                 dx.append(delta)
-            if all(math.isfinite(value) for value in dx):
+            if len(dx) == len(text) and all(math.isfinite(value) for value in dx):
                 offsets[index] = dx
         except (
             AttributeError,

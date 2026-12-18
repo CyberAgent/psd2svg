@@ -881,6 +881,27 @@ def _isolate_trailing_letter_spacing(
     paragraph_node.insert(list(paragraph_node).index(span_node) + 1, final_node)
 
 
+_LATIN_PAIRS = re.compile(r"([ -~‘’“”]{2,})")
+
+
+def _apply_saved_spacing(tspan: ET.Element) -> None:
+    """Keep Latin pair kerning while preserving the line's Japanese offsets."""
+    # Chromium can trim adjacent punctuation even with chws disabled.
+    svg_utils.add_style(tspan, "text-spacing-trim", "space-all")
+    text = tspan.text or ""
+    parts = _LATIN_PAIRS.split(text)
+    # Keep the dx list on the line so indices span all runs.
+    tspan.text = None
+    for index, part in enumerate(parts):
+        if not part:
+            continue
+        node = tspan if part == text else ET.SubElement(tspan, "tspan")
+        node.text = part
+        svg_utils.add_style(
+            node, "font-feature-settings", f"'palt' 0, 'chws' 0, 'kern' {index % 2}"
+        )
+
+
 def _needs_whitespace_preservation(text: str) -> bool:
     """Check if text needs whitespace preservation.
 
@@ -1763,11 +1784,7 @@ class TextConverter(ConverterProtocol):
             svg_utils.append_attribute(tspan, "text-decoration", "line-through")
 
         if positioned:
-            # Chromium can trim adjacent punctuation even with chws disabled.
-            svg_utils.add_style(tspan, "text-spacing-trim", "space-all")
-            svg_utils.add_style(
-                tspan, "font-feature-settings", "'palt' 0, 'chws' 0, 'kern' 0"
-            )
+            _apply_saved_spacing(tspan)
         else:
             feature = self._get_proportional_metrics_feature(text_setting, span)
             if feature is not None:

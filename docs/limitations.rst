@@ -590,10 +590,12 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
 * For left-aligned horizontal point text with Japanese punctuation, native SVG
   can use glyph positions from Photoshop's ``Txt2`` record. Each eligible line
   keeps its original ``x`` and applies relative ``dx`` offsets. The calculation
-  assumes a one-em advance for wide and fullwidth characters. Other characters
-  keep their rendered advances, so substitute fonts can change the result.
-  The line disables automatic punctuation trimming, ``palt``, ``chws`` and
-  ``kern`` to avoid double adjustments. This requires a single unscaled style run,
+  assumes a one-em advance for wide and fullwidth characters and uses saved
+  advances for curly quotes. Other characters keep their rendered advances,
+  so substitute fonts can change the result.
+  The line disables automatic punctuation trimming, ``palt`` and ``chws``.
+  Pair kerning (``kern``) stays enabled only in runs of two or more printable
+  ASCII characters or curly quotes. This requires a single unscaled style run,
   a translation-only layer, one glyph per character and no custom spacing.
   Other lines use the font's metrics.
 * Native SVG uses ``dx`` and ``dy`` for manual kerning. For horizontal text,
