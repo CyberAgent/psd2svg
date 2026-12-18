@@ -45,7 +45,8 @@ def _matches_spacing(
         counts = segment["15"]
         ends = counts["7"]["7"]
         glyphs = group["21"]
-        origins = glyphs.get("4", glyphs["1"])
+        placed = glyphs["1"]
+        origins = glyphs.get("4", placed)
         n = len(text)
         if (
             line["99"] != "L"
@@ -60,32 +61,49 @@ def _matches_spacing(
                 == n
             )
             or len(origins) != n + 1
-            or len(glyphs["1"]) != n + 1
+            or not isinstance(placed, EngineList)
+            or len(placed) != n + 1
             or not isinstance(origins, EngineList)
             or not isinstance(ends, EngineList)
-            or not all(math.isfinite(float(x)) for x in glyphs["1"])
+            or not all(math.isfinite(float(x)) for x in placed)
             or float(origins[0]) != 0
         ):
             return False
         expected = 0.0
-        last = 0.0
-        for i, end in enumerate(ends, 1):
-            advance = float(end)
-            if not math.isfinite(advance) or advance < last:
+        previous = 0.0
+        for i, char in enumerate(text):
+            end = float(ends[i])
+            if not math.isfinite(end) or end < previous:
                 return False
-            last = advance
-            # A leading space may appear only in the placed origin of the
-            # Japanese glyph. Its unshifted origin can precede the space.
-            gap = float(origins[i]) - advance
+            # A leading gap may first appear in the placed origin. Only the
+            # unshifted origin may omit it, and only at this boundary.
+            unshifted = float(origins[i])
+            delayed = (
+                i in positions
+                and _japanese(char)
+                and math.isclose(unshifted, previous + expected, abs_tol=0.001)
+            )
             if i in positions:
                 expected += em / 4
-                if _japanese(text[i]) and math.isclose(
-                    gap, expected - em / 4, abs_tol=0.001
-                ):
-                    continue
-            if not math.isclose(gap, expected, abs_tol=0.001):
+            target = previous + expected
+            if not delayed and not math.isclose(unshifted, target, abs_tol=0.001):
                 return False
-        return True
+
+            # Proportional placement can remove part of the left side bearing
+            # of a wide glyph, at most the total reduction of its advance.
+            reduction = 0.0
+            if unicodedata.east_asian_width(char) in {"W", "F"}:
+                reduction = max(0.0, em - (end - previous))
+            shift = target - float(placed[i])
+            if not -0.001 <= shift <= reduction + 0.001:
+                return False
+            if i in positions and shift >= em / 4:
+                return False
+            previous = end
+        return all(
+            math.isclose(float(xs[n]), previous + expected, abs_tol=0.001)
+            for xs in (origins, placed)
+        )
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
         return False
 
