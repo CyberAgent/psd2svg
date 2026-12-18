@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Optical kerning reported as a diagnostic** (#PR)
+- **Optical kerning reported as a diagnostic** (#564)
   - Text with an optical-kerning run reports `text-kerning-approximated` in `SVGDocument.diagnostics`.
 
 - **Opt-in `emit_diagnostics` SVG attribute** (#556)
