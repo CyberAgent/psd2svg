@@ -937,7 +937,7 @@ class TextConverter(ConverterProtocol):
     def create_text_node(self, layer: layers.TypeLayer) -> ET.Element:
         """Create SVG text node from a TypeLayer."""
         text_setting = TypeSetting(layer._data)
-        if has_optical_kerning(self.psd, layer):
+        if has_optical_kerning(self.psd, layer, text_setting):
             self.report(
                 "text-kerning-approximated",
                 "Optical kerning is Photoshop's shape-based spacing; output uses "

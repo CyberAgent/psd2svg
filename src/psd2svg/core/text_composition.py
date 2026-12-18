@@ -67,8 +67,11 @@ def saved_lines(
 _OPTICAL_KERNING = 2
 
 
-def has_optical_kerning(psd: PSDImage, layer: TypeLayer) -> bool:
-    """Whether any style run of the layer uses optical kerning (Txt2 ``/11`` == 2)."""
+def has_optical_kerning(psd: PSDImage, layer: TypeLayer, setting: TypeSetting) -> bool:
+    """Whether a style run uses optical kerning (Txt2 ``/11`` == 2).
+
+    A story whose text differs from the layer's is stale and ignored.
+    """
     if psd.tagged_blocks is None:
         return False
     try:
@@ -78,7 +81,10 @@ def has_optical_kerning(psd: PSDImage, layer: TypeLayer) -> bool:
         index = int(layer._data.text_data[b"TextIndex"])
         if index < 0:
             return False
-        runs = data["1"]["1"][index]["0"]["6"]["0"]
+        story = data["1"]["1"][index]
+        if story["0"]["0"].value != setting.text:
+            return False
+        runs = story["0"]["6"]["0"]
         return any(run["0"]["0"]["6"].get("11") == _OPTICAL_KERNING for run in runs)
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return False
