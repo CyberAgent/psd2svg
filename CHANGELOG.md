@@ -89,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Playwright rasterization loads resolved fonts in Chromium** (#511)
+- **Playwright rasterization loads resolved fonts in Chromium** (#563)
   - Playwright embeds the used glyph subsets as data URIs; Resvg continues to use local font files.
 
 - **XHTML namespace declarations survive unrevised names in `foreignObject`** (#495)
