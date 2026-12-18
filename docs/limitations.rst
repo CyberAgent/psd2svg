@@ -790,6 +790,9 @@ default, so the output is unchanged.
    * - ``font-missing``
      - warning
      - A font was not found on this system; the SVG keeps the PostScript name (``font``).
+   * - ``font-substituted``
+     - warning
+     - When embedding fonts, the system matched a different font than the requested one, and that font is embedded and used instead (``font``, ``resolved``).
    * - ``font-face-conflict``
      - warning
      - Two embedded fonts share one ``@font-face`` descriptor, so the renderer's pick is undefined.

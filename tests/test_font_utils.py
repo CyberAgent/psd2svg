@@ -357,7 +357,7 @@ class TestFontInfoResolve:
 
         mock_match.assert_called_once_with(
             pattern=":postscriptname=CustomFont-Regular",
-            select=("file", "family", "style", "weight", "index"),
+            select=("file", "family", "style", "weight", "index", "postscriptname"),
         )
 
     @pytest.mark.skipif(not HAS_FONTCONFIG, reason="Requires fontconfig (Linux/macOS)")
@@ -457,7 +457,7 @@ class TestFontInfoResolve:
         assert font.postscript_name == "SpecialFont-Regular_1.0"
         mock_match.assert_called_once_with(
             pattern=":postscriptname=SpecialFont-Regular_1.0",
-            select=("file", "family", "style", "weight", "index"),
+            select=("file", "family", "style", "weight", "index", "postscriptname"),
         )
 
     @pytest.mark.skipif(not HAS_FONTCONFIG, reason="Requires fontconfig (Linux/macOS)")
@@ -563,7 +563,7 @@ class TestFontInfoResolve:
         assert font is not None
         mock_match.assert_called_once_with(
             pattern=":postscriptname=TestFont-Regular",
-            select=("file", "family", "style", "weight", "index"),
+            select=("file", "family", "style", "weight", "index", "postscriptname"),
         )
 
 
