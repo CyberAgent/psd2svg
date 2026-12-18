@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Substituted fonts reported as a diagnostic** (#566)
-  - With `embed_fonts=True`, a font matched to a different installed font reports `font-substituted` in `SVGDocument.diagnostics`.
+  - With `embed_fonts=True` on Linux/macOS, a font matched to a different installed font reports `font-substituted` in `SVGDocument.diagnostics`.
 
 - **Optical kerning reported as a diagnostic** (#564)
   - Text with an optical-kerning run reports `text-kerning-approximated` in `SVGDocument.diagnostics`.

@@ -1100,3 +1100,11 @@ class TestNamedInstanceEncoding:
         )
 
         assert FontInfo.from_dict(original.to_dict()).named_instance == 1
+
+
+@pytest.mark.skipif(not HAS_FONTCONFIG, reason="Requires fontconfig (Linux/macOS)")
+def test_resolve_flags_unknown_name_as_substituted() -> None:
+    font = FontInfo.resolve("NoSuchFont-Psd2svgTest")
+    if font is None:
+        pytest.skip("fontconfig returned no fallback font")
+    assert font.substituted
