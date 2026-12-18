@@ -43,6 +43,7 @@ from psd2svg.core.text_composition import (
     manual_kerning_limits,
     saved_punctuation_offsets,
 )
+from psd2svg.core.text_spacing import saved_quarter_em_spacing
 from psd2svg.core.text_wrapping import saved_wraps
 from psd2svg.core.typesetting import (
     FontBaseline,
@@ -1062,6 +1063,13 @@ class TextConverter(ConverterProtocol):
             if not self.text_letter_spacing_offset
             else {}
         )
+        quarter_em = (
+            saved_quarter_em_spacing(
+                self.psd, layer, text_setting, paragraphs, saved_offsets
+            )
+            if not self.text_letter_spacing_offset
+            else {}
+        )
         first_spans = [
             next((span for span in paragraph if span.text.strip("\r")), None)
             for paragraph in paragraphs
@@ -1213,6 +1221,8 @@ class TextConverter(ConverterProtocol):
                         dx.pop()
                     if dx:
                         paragraph_node.set("dx", " ".join(dx))
+                elif i in quarter_em:
+                    paragraph_node.set("dx", quarter_em[i])
                 previous_font_size: float | None = None
                 final_span: EmittedSpan | None = None
                 alignment_reference_size = self._alignment_reference_size(
