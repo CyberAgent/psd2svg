@@ -64,6 +64,32 @@ def saved_lines(
         return None
 
 
+_OPTICAL_KERNING = 2
+
+
+def has_optical_kerning(psd: PSDImage, layer: TypeLayer, setting: TypeSetting) -> bool:
+    """Whether a style run uses optical kerning (Txt2 ``/11`` == 2).
+
+    A story whose text differs from the layer's is stale and ignored.
+    """
+    if psd.tagged_blocks is None:
+        return False
+    try:
+        data = psd.tagged_blocks.get_data(Tag.TEXT_ENGINE_DATA)
+        if data is None:
+            return False
+        index = int(layer._data.text_data[b"TextIndex"])
+        if index < 0:
+            return False
+        story = data["1"]["1"][index]
+        if story["0"]["0"].value != setting.text:
+            return False
+        runs = story["0"]["6"]["0"]
+        return any(run["0"]["0"]["6"].get("11") == _OPTICAL_KERNING for run in runs)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return False
+
+
 def _kerning_advance(char: str, saved: float | None) -> float | None:
     """Prefer Photoshop's advance in thousandths of an em for the source font."""
     if saved is not None and math.isfinite(saved) and saved > 0:
