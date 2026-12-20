@@ -944,6 +944,18 @@ class SVGDocument:
                 )
                 continue
 
+            if resolved_font.substituted:
+                self._report(
+                    "font-substituted",
+                    f"Font '{ps_name}' was not matched exactly; the SVG uses "
+                    f"'{resolved_font.family}' ({resolved_font.style}) in its place.",
+                    severity=Severity.WARNING,
+                    font=ps_name,
+                    resolved=resolved_font.family,
+                    resolved_postscript_name=resolved_font.matched_postscript_name
+                    or "",
+                )
+
             family_name = resolved_font.family
 
             # Log resolution with file path

@@ -177,6 +177,56 @@ def test_document_reports_font_missing_once_per_font(
     assert len({d.detail["font"] for d in missing}) == len(missing)
 
 
+def test_document_reports_font_substituted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_resolve(cls: type[FontInfo], name: str, *a: object, **k: object):  # type: ignore[no-untyped-def]
+        return FontInfo(
+            postscript_name=name,
+            file=str(get_fixture("texts/style-bold.psd")),
+            family="Other",
+            style="Medium",
+            weight=100.0,
+            substituted=True,
+            matched_postscript_name="Other-Medium",
+        )
+
+    monkeypatch.setattr(FontInfo, "resolve", classmethod(fake_resolve))
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture("texts/style-bold.psd")))
+    document.tostring(embed_fonts=True)
+
+    found = [d for d in document.diagnostics if d.code == "font-substituted"]
+    assert found
+    assert all(d.severity is Severity.WARNING and d.layer is None for d in found)
+    assert all(d.detail["resolved"] == "Other" for d in found)
+    assert all(d.detail["resolved_postscript_name"] == "Other-Medium" for d in found)
+
+
+@pytest.mark.parametrize(
+    ("requested", "returned", "expected"),
+    [
+        ("ArialMT", "ArialMT", False),
+        ("ArialMT", "arialmt", False),
+        ("ArialMT", "NotoSans-Medium", True),
+        ("ArialMT", "", False),
+        ("ArialMT", None, False),
+    ],
+)
+def test_fontconfig_match_flags_substitute(
+    monkeypatch: pytest.MonkeyPatch,
+    requested: str,
+    returned: str | None,
+    expected: bool,
+) -> None:
+    match = {"file": "f.ttf", "family": "F", "style": "S", "weight": 80.0, "index": 0}
+    if returned is not None:
+        match["postscriptname"] = returned
+    monkeypatch.setattr(FontInfo, "_match_fontconfig", staticmethod(lambda *a: match))
+    font = FontInfo._resolve_via_fontconfig(requested, None)
+    assert font is not None and font.substituted is expected
+    assert font.matched_postscript_name == (returned or None)
+
+
 @pytest.mark.parametrize(
     "fixture, adjustment",
     [

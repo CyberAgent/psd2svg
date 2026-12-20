@@ -813,6 +813,9 @@ default, so the output is unchanged.
    * - ``font-missing``
      - warning
      - A font was not found on this system; the SVG keeps the PostScript name (``font``).
+   * - ``font-substituted``
+     - warning
+     - With ``embed_fonts=True`` on fontconfig platforms (Linux/macOS), the system matched a different font than the requested PostScript name, and that font is embedded and used instead (``font``, ``resolved``, ``resolved_postscript_name``). ``convert()``, ``SVGDocument.save()``, ``SVGDocument.tostring()`` and the CLI embed fonts only with ``embed_fonts=True`` or ``--embed-fonts``; ``SVGDocument.rasterize()`` always does. Without embedding, substitutions a viewer makes later are not detected.
    * - ``font-face-conflict``
      - warning
      - Two embedded fonts share one ``@font-face`` descriptor, so the renderer's pick is undefined.

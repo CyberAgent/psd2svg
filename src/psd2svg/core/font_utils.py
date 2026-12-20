@@ -122,6 +122,13 @@ SAFE_CAMELCASE_SUFFIXES: list[str] = [
 ]
 
 
+def _is_substitute(requested: str, returned: object) -> bool:
+    """Whether a fontconfig match names a different font than requested."""
+    if not isinstance(returned, str) or not returned:
+        return False
+    return returned.casefold() != requested.casefold()
+
+
 @dataclasses.dataclass
 class FontInfo:
     """Font information from fontconfig.
@@ -141,6 +148,10 @@ class FontInfo:
         named_instance: Zero-based index into the ``fvar`` named instances when
             the PostScript name refers to a named instance of a variable font.
             None for static fonts and the default instance.
+        substituted: True when fontconfig returned a font whose PostScript name
+            differs from the requested one. Unknown names count as not substituted.
+        matched_postscript_name: PostScript name fontconfig reported for the match,
+            or None when unknown or not resolved through fontconfig.
     """
 
     postscript_name: str
@@ -151,6 +162,8 @@ class FontInfo:
     charset: set[int] | None = None
     face_index: int = 0
     named_instance: int | None = None
+    substituted: bool = False
+    matched_postscript_name: str | None = None
 
     @property
     def family_name(self) -> str:
@@ -259,6 +272,8 @@ class FontInfo:
             charset=data.get("charset"),
             face_index=int(data.get("face_index", 0)),
             named_instance=_optional_int(data.get("named_instance")),
+            substituted=bool(data.get("substituted", False)),
+            matched_postscript_name=data.get("matched_postscript_name"),
         )
 
     def to_font_face_css(self, data_uri: str) -> str:
@@ -329,13 +344,27 @@ class FontInfo:
                         "postscriptname": postscriptname,
                         "charset": charset,
                     },
-                    select=("file", "family", "style", "weight", "index"),
+                    select=(
+                        "file",
+                        "family",
+                        "style",
+                        "weight",
+                        "index",
+                        "postscriptname",
+                    ),
                 )
             else:
                 # Standard PostScript name matching
                 match = fontconfig.match(
                     pattern=f":postscriptname={postscriptname}",
-                    select=("file", "family", "style", "weight", "index"),
+                    select=(
+                        "file",
+                        "family",
+                        "style",
+                        "weight",
+                        "index",
+                        "postscriptname",
+                    ),
                 )
             return match  # type: ignore
         except Exception as e:
@@ -347,7 +376,14 @@ class FontInfo:
                 )
                 match = fontconfig.match(
                     pattern=f":postscriptname={postscriptname}",
-                    select=("file", "family", "style", "weight", "index"),
+                    select=(
+                        "file",
+                        "family",
+                        "style",
+                        "weight",
+                        "index",
+                        "postscriptname",
+                    ),
                 )
                 return match  # type: ignore
             else:
@@ -445,6 +481,8 @@ class FontInfo:
                 charset=charset,
                 face_index=face_index,
                 named_instance=named_instance,
+                substituted=_is_substitute(postscriptname, match.get("postscriptname")),
+                matched_postscript_name=match.get("postscriptname") or None,
             )
 
         return None
