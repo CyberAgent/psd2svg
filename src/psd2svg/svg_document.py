@@ -952,6 +952,8 @@ class SVGDocument:
                     severity=Severity.WARNING,
                     font=ps_name,
                     resolved=resolved_font.family,
+                    resolved_postscript_name=resolved_font.matched_postscript_name
+                    or "",
                 )
 
             family_name = resolved_font.family

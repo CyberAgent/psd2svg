@@ -150,6 +150,8 @@ class FontInfo:
             None for static fonts and the default instance.
         substituted: True when fontconfig returned a font whose PostScript name
             differs from the requested one. Unknown names count as not substituted.
+        matched_postscript_name: PostScript name fontconfig reported for the match,
+            or None when unknown or not resolved through fontconfig.
     """
 
     postscript_name: str
@@ -161,6 +163,7 @@ class FontInfo:
     face_index: int = 0
     named_instance: int | None = None
     substituted: bool = False
+    matched_postscript_name: str | None = None
 
     @property
     def family_name(self) -> str:
@@ -270,6 +273,7 @@ class FontInfo:
             face_index=int(data.get("face_index", 0)),
             named_instance=_optional_int(data.get("named_instance")),
             substituted=bool(data.get("substituted", False)),
+            matched_postscript_name=data.get("matched_postscript_name"),
         )
 
     def to_font_face_css(self, data_uri: str) -> str:
@@ -478,6 +482,7 @@ class FontInfo:
                 face_index=face_index,
                 named_instance=named_instance,
                 substituted=_is_substitute(postscriptname, match.get("postscriptname")),
+                matched_postscript_name=match.get("postscriptname") or None,
             )
 
         return None

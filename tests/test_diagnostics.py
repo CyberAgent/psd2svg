@@ -188,6 +188,7 @@ def test_document_reports_font_substituted(
             style="Medium",
             weight=100.0,
             substituted=True,
+            matched_postscript_name="Other-Medium",
         )
 
     monkeypatch.setattr(FontInfo, "resolve", classmethod(fake_resolve))
@@ -198,6 +199,7 @@ def test_document_reports_font_substituted(
     assert found
     assert all(d.severity is Severity.WARNING and d.layer is None for d in found)
     assert all(d.detail["resolved"] == "Other" for d in found)
+    assert all(d.detail["resolved_postscript_name"] == "Other-Medium" for d in found)
 
 
 @pytest.mark.parametrize(
@@ -222,6 +224,7 @@ def test_fontconfig_match_flags_substitute(
     monkeypatch.setattr(FontInfo, "_match_fontconfig", staticmethod(lambda *a: match))
     font = FontInfo._resolve_via_fontconfig(requested, None)
     assert font is not None and font.substituted is expected
+    assert font.matched_postscript_name == (returned or None)
 
 
 @pytest.mark.parametrize(
