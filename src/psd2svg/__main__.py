@@ -155,6 +155,16 @@ def parse_args() -> tuple[argparse.Namespace, argparse.ArgumentParser]:
         ),
     )
     parser.add_argument(
+        "--report-category",
+        metavar="CATEGORY",
+        action="append",
+        default=None,
+        help=(
+            "Only report diagnostics of this category (the code prefix, such as "
+            "font or text); repeatable. Requires --report."
+        ),
+    )
+    parser.add_argument(
         "--report-file",
         metavar="PATH",
         default=None,
@@ -276,6 +286,7 @@ def format_report(diagnostics: Sequence[Diagnostic], report_format: str) -> str:
             [
                 {
                     "code": d.code,
+                    "category": d.category,
                     "severity": d.severity.name.lower(),
                     "message": d.message,
                     "layer": d.layer,
@@ -303,6 +314,8 @@ def main() -> None:
 
     if args.report_file is not None and args.report is None:
         parser.error("--report-file requires --report")
+    if args.report_category is not None and args.report is None:
+        parser.error("--report-category requires --report")
 
     # Create ResourceLimits from CLI args with proper precedence
     try:
@@ -345,7 +358,10 @@ def main() -> None:
     )
 
     if args.report is not None:
-        report = format_report(document.diagnostics, args.report)
+        diagnostics = document.diagnostics
+        if args.report_category:
+            diagnostics = [d for d in diagnostics if d.category in args.report_category]
+        report = format_report(diagnostics, args.report)
         text = report + "\n" if report else ""
         report_file = args.report_file or "-"
         if report_file == "-":

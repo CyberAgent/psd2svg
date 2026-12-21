@@ -338,3 +338,11 @@ def test_emit_diagnostics_stamps_clip_path_base() -> None:
 
     clip = next(n for n in converter.svg.iter("clipPath"))
     assert [n.get(ATTRIBUTE) for n in clip] == ["test-clip"]
+
+
+@pytest.mark.parametrize(
+    "code, category",
+    [("font-missing", "font"), ("text-overflow", "text"), ("plain", "plain")],
+)
+def test_category_is_code_prefix(code: str, category: str) -> None:
+    assert Diagnostic(code, Severity.NOTE, "m").category == category

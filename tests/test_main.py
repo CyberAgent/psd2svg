@@ -217,3 +217,31 @@ def test_cli_emit_diagnostics_flag(
     assert seen["emit_diagnostics"] is True
     _run(monkeypatch, tmp_path)
     assert seen["emit_diagnostics"] is False
+
+
+def test_report_category_filters_and_json_has_category(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    document = _FakeDocument(_diagnostics())
+    monkeypatch.setattr("psd2svg.__main__.convert", lambda *a, **k: document)
+    out = tmp_path / "r.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["psd2svg", "in.psd", "out.svg", "--report", "json", "--report-file", str(out)]
+        + ["--report-category", "a", "--report-category", "c"],
+    )
+    main()
+    data = json.loads(out.read_text())
+    assert [(d["code"], d["category"]) for d in data] == [
+        ("a-note", "a"),
+        ("c-warn", "c"),
+    ]
+
+
+def test_cli_report_category_requires_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, tmp_path, "--report-category", "font")
+    assert exc.value.code == 2
