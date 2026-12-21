@@ -370,6 +370,7 @@ class StyleSheet:
 
     name: str
     style_sheet_data: dict
+    saved_palt: bool | None = None
 
     @classmethod
     def from_dict(cls, data: dict) -> "StyleSheet":

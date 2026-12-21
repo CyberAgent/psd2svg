@@ -609,6 +609,12 @@ Photoshop and SVG use different kerning algorithms, which may result in slight l
     curly quotes that contain at least one non-space character.
   * Disable ``kern`` everywhere else, including runs of spaces.
 
+* In horizontal Japanese paragraphs mixing automatic and manual kerning,
+  psd2svg uses the character ranges in Photoshop's ``Txt2`` style runs to
+  enable ``palt`` for metrics kerning. Japanese brackets, commas, periods,
+  middle dots, colons and semicolons omit ``palt``. Opening brackets at the
+  start of a paragraph use ``palt``. Missing, unsupported or inconsistent
+  ranges retain the layer's ``AutoKerning`` settings.
 * Native SVG uses ``dx`` and ``dy`` for manual kerning. For horizontal text,
   psd2svg limits negative kerning using the preceding character's advance
   saved in Photoshop's ``Txt2`` data. Negative tracking reduces the available
