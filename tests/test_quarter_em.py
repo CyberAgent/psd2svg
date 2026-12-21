@@ -62,18 +62,21 @@ def test_quarter_em_requires_matching_composition(case: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "index", "bad_origin"),
+    ("field", "source", "index", "bad_origin"),
     [
-        ("A木", 1, 24.28),  # Missing quarter-em gap.
-        ("A木", 1, 29.28),  # Only half the required gap.
-        ("A木", 1, 39.28),
-        ("木A木", 1, 40.0),  # The unshifted position already includes the gap.
-        ("AVあTo", 2, 47.28),  # Beyond the proportional glyph's side bearings.
-        ("AVあTo", 3, 96.12),
+        ("4", "A木", 1, 34.28),  # The Japanese base origin must precede the gap.
+        ("4", "木A木", 1, 40.0),  # The Latin base origin must include the gap.
+        ("4", "木A木", 2, 84.28),  # Only the first gap belongs in this base origin.
+        ("1", "A木", 1, 24.28),  # Missing quarter-em gap.
+        ("1", "A木", 1, 29.28),  # Only half the required gap.
+        ("1", "A木", 1, 39.28),
+        ("1", "木A木", 1, 40.0),  # A Latin glyph cannot omit the leading gap.
+        ("1", "AVあTo", 2, 47.28),  # Beyond the proportional glyph's side bearings.
+        ("1", "AVあTo", 3, 96.12),
     ],
 )
-def test_quarter_em_rejects_inconsistent_placed_origin(
-    source: str, index: int, bad_origin: float
+def test_quarter_em_rejects_inconsistent_origin(
+    field: str, source: str, index: int, bad_origin: float
 ) -> None:
     psd = _fixture()
     layer = next(x for x in psd if isinstance(x, TypeLayer) and x.text == source)
@@ -81,7 +84,7 @@ def test_quarter_em_rejects_inconsistent_placed_origin(
     assert records is not None
     glyphs = records[0]["6"][0]["6"][0]["21"]
     assert "4" in glyphs
-    glyphs["1"][index] = Float(bad_origin)
+    glyphs[field][index] = Float(bad_origin)
 
     converter = Converter(psd)
     converter.build()

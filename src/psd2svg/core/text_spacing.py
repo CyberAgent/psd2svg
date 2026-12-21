@@ -35,6 +35,16 @@ def _quarter_em_positions(text: str) -> list[int]:
     ]
 
 
+def _valid_placed_shift(
+    char: str, shift: float, advance: float, em: float, gap: float
+) -> bool:
+    """Allow proportional side bearings only within the saved advance reduction."""
+    reduction = 0.0
+    if unicodedata.east_asian_width(char) in {"W", "F"}:
+        reduction = max(0.0, em - advance)
+    return -0.001 <= shift <= reduction + 0.001 and (gap == 0 or shift < gap)
+
+
 def _matches_spacing(
     line: EngineDict, start: int, text: str, positions: set[int], em: float
 ) -> bool:
@@ -47,6 +57,7 @@ def _matches_spacing(
         glyphs = group["21"]
         placed = glyphs["1"]
         origins = glyphs.get("4", placed)
+        has_unshifted = "4" in glyphs
         n = len(text)
         if (
             line["99"] != "L"
@@ -69,39 +80,28 @@ def _matches_spacing(
             or float(origins[0]) != 0
         ):
             return False
-        expected = 0.0
+        accumulated = 0.0
         previous = 0.0
         for i, char in enumerate(text):
             end = float(ends[i])
             if not math.isfinite(end) or end < previous:
                 return False
-            # A leading gap may first appear in the placed origin. Only the
-            # unshifted origin may omit it, and only at this boundary.
-            unshifted = float(origins[i])
-            delayed = (
-                i in positions
-                and _japanese(char)
-                and math.isclose(unshifted, previous + expected, abs_tol=0.001)
-            )
-            if i in positions:
-                expected += em / 4
-            target = previous + expected
-            if not delayed and not math.isclose(unshifted, target, abs_tol=0.001):
-                return False
+            gap = em / 4 if i in positions else 0.0
+            accumulated += gap
+            target = previous + accumulated
 
-            # Proportional placement can remove part of the left side bearing
-            # of a wide glyph, at most the total reduction of its advance.
-            reduction = 0.0
-            if unicodedata.east_asian_width(char) in {"W", "F"}:
-                reduction = max(0.0, em - (end - previous))
-            shift = target - float(placed[i])
-            if not -0.001 <= shift <= reduction + 0.001:
+            # Txt2 /21/4 includes the gap before a Western glyph. Before a
+            # Japanese glyph only /21/1 includes it at the current boundary.
+            base = target - gap if has_unshifted and _japanese(char) else target
+            if not math.isclose(float(origins[i]), base, abs_tol=0.001):
                 return False
-            if i in positions and shift >= em / 4:
+            if not _valid_placed_shift(
+                char, target - float(placed[i]), end - previous, em, gap
+            ):
                 return False
             previous = end
         return all(
-            math.isclose(float(xs[n]), previous + expected, abs_tol=0.001)
+            math.isclose(float(xs[n]), previous + accumulated, abs_tol=0.001)
             for xs in (origins, placed)
         )
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError):
