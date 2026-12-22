@@ -266,7 +266,10 @@ class Converter(
 
     def has_failed(self, layer: layers.Layer) -> bool:
         """Whether the layer was skipped because it failed to convert."""
-        return self._layer_path(layer) in self._failed_paths
+        # Looking up a path indexes the whole tree, so only do it after a failure.
+        return (
+            bool(self._failed_paths) and self._layer_path(layer) in self._failed_paths
+        )
 
     def record_layer_node(self, layer: layers.Layer, node: ET.Element) -> None:
         """Remember the node a layer was converted to, for emit_diagnostics."""

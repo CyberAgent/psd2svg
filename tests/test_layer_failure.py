@@ -317,3 +317,10 @@ def test_unreadable_clip_layers_do_not_abort() -> None:
 
     assert [d.layer for d in _failed(converter.diagnostics.items)] == ["a"]
     assert len(converter.images) == 2
+
+
+def test_success_does_not_index_layer_paths() -> None:
+    converter = Converter(_grouped_psd())
+    converter.build()
+
+    assert converter._layer_paths is None
