@@ -40,6 +40,10 @@ browser = [
     "playwright>=1.58.0",
 ]
 
+[tool.uv]
+# Sphinx < 9.2 caps docutils below the patched release.
+override-dependencies = ["docutils>=0.23.1"]
+
 [dependency-groups]
 dev = [
     "pytest",
