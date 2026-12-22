@@ -128,9 +128,10 @@ gh pr create --title "My Change" --body "Description"
 ```
 
 The `-s` flag is required: every commit needs a `Signed-off-by` line
-([DCO](https://developercertificate.org/)). Agents sign off with the configured
-`git config` identity on that author's behalf; the author remains responsible
-for the certification. Never add a sign-off to someone else's commit.
+([DCO](https://developercertificate.org/)). Agents sign off on the author's
+behalf when the configured `git config` name and email match the commit author;
+the author remains responsible for the certification. Never add a sign-off to
+someone else's commit.
 `Co-Authored-By:` lines are separate and still apply. Fix a missing sign-off
 with `git commit --amend -s`, or a branch of your own commits with
 `git rebase --signoff main`.
