@@ -1,6 +1,8 @@
 """Tests for structured conversion diagnostics."""
 
 import logging
+import re
+from pathlib import Path
 
 import pytest
 from psd_tools import PSDImage
@@ -9,7 +11,7 @@ from psd_tools.api import layers
 from psd2svg import Diagnostic, Severity, SVGDocument
 from psd2svg.core.converter import Converter
 from psd2svg.core.font_utils import FontInfo
-from psd2svg.diagnostics import DiagnosticCollector
+from psd2svg.diagnostics import CATEGORIES, DiagnosticCollector
 from tests.conftest import get_fixture
 
 NESTED = "clipping/nested-group-with-clip.psd"
@@ -346,3 +348,10 @@ def test_emit_diagnostics_stamps_clip_path_base() -> None:
 )
 def test_category_is_code_prefix(code: str, category: str) -> None:
     assert Diagnostic(code, Severity.NOTE, "m").category == category
+
+
+def test_documented_categories_match_known_categories() -> None:
+    docs = Path(__file__).parents[1] / "docs" / "limitations.rst"
+    codes = re.findall(r"^   \* - ``([a-z]+-[a-z-]+)``$", docs.read_text(), re.M)
+    assert codes
+    assert {code.partition("-")[0] for code in codes} == CATEGORIES

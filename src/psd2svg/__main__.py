@@ -8,6 +8,7 @@ from typing import Any
 
 from psd2svg import Diagnostic, Severity, convert
 from psd2svg.core.typesetting import TextWrappingMode
+from psd2svg.diagnostics import CATEGORIES
 from psd2svg.resource_limits import ResourceLimits
 
 
@@ -360,6 +361,12 @@ def main() -> None:
     if args.report is not None:
         diagnostics = document.diagnostics
         if args.report_category:
+            for category in sorted(set(args.report_category) - CATEGORIES):
+                print(
+                    f"warning: unknown --report-category '{category}' "
+                    f"(known: {', '.join(sorted(CATEGORIES))})",
+                    file=sys.stderr,
+                )
             diagnostics = [d for d in diagnostics if d.category in args.report_category]
         report = format_report(diagnostics, args.report)
         text = report + "\n" if report else ""

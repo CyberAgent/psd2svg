@@ -35,6 +35,21 @@ class Severity(enum.IntEnum):
     """The output is likely wrong and the user can act on it."""
 
 
+CATEGORIES: frozenset[str] = frozenset(
+    {
+        "adjustment",
+        "blend",
+        "effect",
+        "fill",
+        "font",
+        "gradient",
+        "shape",
+        "stroke",
+        "text",
+    }
+)
+"""Every ``Diagnostic.category`` that a conversion can produce."""
+
 LOG_LEVELS: dict[Severity, int] = {
     Severity.NOTE: logging.DEBUG,
     Severity.WARNING: logging.WARNING,
