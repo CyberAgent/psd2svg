@@ -31,6 +31,8 @@ def _layer_name(layer: layers.Layer) -> str | None:
     """The layer name, or None when it cannot be read."""
     try:
         return layer.name
+    except (MemoryError, RecursionError, ResourceLimitError):
+        raise
     except Exception:
         return None
 

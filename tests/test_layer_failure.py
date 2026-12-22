@@ -201,6 +201,18 @@ def test_unreadable_layer_name_is_skipped() -> None:
     assert len(converter.images) == 2
 
 
+@pytest.mark.parametrize("error", [MemoryError, RecursionError, ResourceLimitError])
+def test_fatal_errors_reading_the_name_propagate(error: type[BaseException]) -> None:
+    def name(self: Any) -> str:
+        raise error
+
+    converter = Converter(_grouped_psd(), strict=True)
+    layer = converter.psd[1]
+    with mock.patch.object(PixelLayer, "name", property(name)):
+        with converter.layer_context(layer), pytest.raises(error):
+            converter.report("layer-test", "message")
+
+
 def test_failure_while_recording_returns_no_node() -> None:
     psdimage = _grouped_psd()
     converter = Converter(psdimage)

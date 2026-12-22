@@ -352,6 +352,8 @@ def test_category_is_code_prefix(code: str, category: str) -> None:
 
 def test_documented_categories_match_known_categories() -> None:
     docs = Path(__file__).parents[1] / "docs" / "limitations.rst"
-    codes = re.findall(r"^   \* - ``([a-z]+-[a-z-]+)``$", docs.read_text(), re.M)
+    codes = re.findall(
+        r"^   \* - ``([a-z]+-[a-z-]+)``$", docs.read_text(encoding="utf-8"), re.M
+    )
     assert codes
     assert {code.partition("-")[0] for code in codes} == CATEGORIES
