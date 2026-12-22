@@ -60,11 +60,6 @@ class LayerConverter(ConverterProtocol):
             depth: Current nesting depth (for resource limit checking).
             attrib: Additional attributes to set on the created node.
         """
-        if not self.include_hidden_layers and not layer.is_visible():
-            logger.debug(f"Layer '{layer.name}' ({layer.kind}) is invisible, skipping.")
-            return None
-        logger.debug(f"Adding layer: '{layer.name}' ({layer.kind})")
-
         # Simple registry-based dispatch.
         # Note: Type annotation simplified to avoid complex variance issues
         registry: dict[type, Callable] = {
@@ -96,6 +91,12 @@ class LayerConverter(ConverterProtocol):
         }
         node = None
         with self.isolate_failure(layer):
+            if not self.include_hidden_layers and not layer.is_visible():
+                logger.debug(
+                    f"Layer '{layer.name}' ({layer.kind}) is invisible, skipping."
+                )
+                return None
+            logger.debug(f"Adding layer: '{layer.name}' ({layer.kind})")
             # Default layer_fn is a plain pixel layer.
             layer_fn = registry.get(type(layer), self.add_pixel)
             if isinstance(layer, layers.ShapeLayer) and not is_vector_shape(layer):
@@ -252,31 +253,35 @@ class LayerConverter(ConverterProtocol):
             )
 
         for layer in group:
-            if layer.clipping or (
-                not self.include_hidden_layers and not layer.is_visible()
-            ):
-                continue
+            has_clip_layers = False
+            with self.isolate_failure(layer):
+                if layer.clipping or (
+                    not self.include_hidden_layers and not layer.is_visible()
+                ):
+                    continue
 
-            if layer.has_clip_layers(visible=not self.include_hidden_layers):
-                with self.isolate_failure(layer):
+                has_clip_layers = layer.has_clip_layers(
+                    visible=not self.include_hidden_layers
+                )
+                if has_clip_layers:
                     with self.add_clipping_target(layer, depth=depth) as attrib:
                         if attrib is not None:
                             for clip_layer in layer.clip_layers:
                                 self.add_layer(clip_layer, depth=depth + 1, **attrib)
-                if self.has_failed(layer):
-                    self._report_skipped_clip_layers(layer)
-            else:
-                # Regular layer.
-                self.add_layer(layer, depth=depth)
+                else:
+                    # Regular layer.
+                    self.add_layer(layer, depth=depth)
+            if has_clip_layers and self.has_failed(layer):
+                self._report_skipped_clip_layers(layer)
 
     def _report_skipped_clip_layers(self, base: layers.Layer) -> None:
         """Report the layers lost along with their failed clipping base."""
         for layer in base.clip_layers:
-            if not self.include_hidden_layers and not layer.is_visible():
-                continue
             if self.has_failed(layer):
                 continue
-            with self.layer_context(layer):
+            with self.isolate_failure(layer), self.layer_context(layer):
+                if not self.include_hidden_layers and not layer.is_visible():
+                    continue
                 self.report(
                     "layer-failed",
                     f"Skipped {layer.kind} layer: its clipping base failed.",

@@ -225,7 +225,7 @@ class Converter(
 
         parent = self.current
         children = list(parent)
-        image_ids = set(self.images)
+        image_count = len(self.images)
         registered_pixels = self._registered_pixels
         try:
             yield
@@ -234,7 +234,7 @@ class Converter(
         except Exception as e:
             # Slice assignment also returns nodes an adjustment moved away.
             parent[:] = children
-            for image_id in set(self.images) - image_ids:
+            for image_id in list(self.images)[image_count:]:
                 del self.images[image_id]
             self._registered_pixels = registered_pixels
             logger.debug(f"Failed to convert layer '{layer.name}'", exc_info=True)

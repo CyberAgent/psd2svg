@@ -6,7 +6,9 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from PIL import Image
 from psd_tools import PSDImage
+from psd_tools.api.layers import PixelLayer
 
 from psd2svg import ResourceLimitError, ResourceLimits, Severity, SVGDocument
 from psd2svg.__main__ import main
@@ -90,6 +92,86 @@ def test_failed_clipping_base_reports_clipped_layers(name: str, method: str) -> 
     assert reasons == ["exception"] + ["clipping-base"] * len(base.clip_layers)
     svg = ET.tostring(converter.svg, encoding="unicode")
     assert "<mask" not in svg and "<clipPath" not in svg
+
+
+def _grouped_psd() -> PSDImage:
+    """A group of two pixel layers, followed by a sibling."""
+    psdimage = PSDImage.new("RGB", (8, 8))
+    image = Image.new("RGB", (8, 8))
+    children = [psdimage.create_pixel_layer(image, name=n) for n in ("a", "b")]
+    psdimage.create_group(children, name="group")
+    psdimage.create_pixel_layer(image, name="sibling")
+    return psdimage
+
+
+@pytest.mark.parametrize(
+    "method, failing, images",
+    [
+        # A child fails: only that child is dropped.
+        ("add_pixel", "a", ["b", "sibling"]),
+        # The group fails after its children: the whole group is dropped.
+        ("apply_stroke_effect", "group", ["sibling"]),
+    ],
+)
+def test_failure_in_group(method: str, failing: str, images: list[str]) -> None:
+    original = getattr(Converter, method)
+
+    def fail(self: Converter, layer: Any, *args: Any, **kwargs: Any) -> Any:
+        if layer.name == failing:
+            raise KeyError("boom")
+        return original(self, layer, *args, **kwargs)
+
+    with mock.patch.object(Converter, method, fail):
+        converter = Converter(_grouped_psd(), enable_title=True)
+        converter.build()
+
+    titles = [node.findtext("title") for node in converter.svg.iter("image")]
+    assert titles == images
+    assert len(converter.images) == len(images)
+    assert converter._registered_pixels == 64 * len(images)
+    assert [d.layer for d in _failed(converter.diagnostics.items)] == [failing]
+
+
+def test_clipping_base_failing_after_clipped_layers_rolls_them_back() -> None:
+    psdimage = PSDImage.open(
+        get_fixture("clipping/clipping-1-raster-with-transform.psd")
+    )
+    base = next(layer for layer in psdimage if layer.has_clip_layers())
+    original = Converter.apply_stroke_effect
+
+    def fail_base(self: Converter, layer: Any, target: ET.Element) -> None:
+        if layer is base:
+            raise KeyError("boom")
+        original(self, layer, target)
+
+    with mock.patch.object(Converter, "apply_stroke_effect", fail_base):
+        converter = Converter(psdimage)
+        converter.build()
+
+    reasons = [d.detail["reason"] for d in _failed(converter.diagnostics.items)]
+    assert reasons == ["exception"] + ["clipping-base"] * len(base.clip_layers)
+    # Both the base and the already converted clipped layer are gone.
+    assert list(converter.svg) == []
+    assert converter.images == {}
+    assert converter._registered_pixels == 0
+
+
+@pytest.mark.parametrize("name", ["a", "sibling"])
+def test_visibility_check_failure_is_skipped(name: str) -> None:
+    psdimage = _grouped_psd()
+    original = PixelLayer.is_visible
+
+    def fail(self: Any) -> bool:
+        if self.name == name:
+            raise KeyError("boom")
+        return original(self)
+
+    with mock.patch.object(PixelLayer, "is_visible", fail):
+        converter = Converter(psdimage)
+        converter.build()
+
+    assert [d.layer for d in _failed(converter.diagnostics.items)] == [name]
+    assert len(converter.images) == 2
 
 
 def test_strict_raises() -> None:
