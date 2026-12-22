@@ -12,6 +12,8 @@ from psd2svg import svg_utils
 from psd2svg.core.base import ConverterProtocol, is_vector_shape
 from psd2svg.core.color_utils import rgb2hex
 from psd2svg.core.constants import BLEND_MODE, INACCURATE_BLEND_MODES
+from psd2svg.diagnostics import Severity
+from psd2svg.resource_limits import ResourceLimitError
 
 logger = logging.getLogger(__name__)
 
@@ -58,11 +60,6 @@ class LayerConverter(ConverterProtocol):
             depth: Current nesting depth (for resource limit checking).
             attrib: Additional attributes to set on the created node.
         """
-        if not self.include_hidden_layers and not layer.is_visible():
-            logger.debug(f"Layer '{layer.name}' ({layer.kind}) is invisible, skipping.")
-            return None
-        logger.debug(f"Adding layer: '{layer.name}' ({layer.kind})")
-
         # Simple registry-based dispatch.
         # Note: Type annotation simplified to avoid complex variance issues
         registry: dict[type, Callable] = {
@@ -92,15 +89,23 @@ class LayerConverter(ConverterProtocol):
             adjustments.Threshold: self.add_threshold_adjustment,
             adjustments.Vibrance: self.add_vibrance_adjustment,
         }
-        # Default layer_fn is a plain pixel layer.
-        layer_fn = registry.get(type(layer), self.add_pixel)
-        if isinstance(layer, layers.ShapeLayer) and not is_vector_shape(layer):
-            layer_fn = self.add_pixel
-        with self.layer_context(layer):
-            node = layer_fn(layer, depth=depth, **attrib)
-        if node is not None:
-            self.record_layer_node(layer, node)
-        return node
+        with self.isolate_failure(layer):
+            if not self.include_hidden_layers and not layer.is_visible():
+                logger.debug(
+                    f"Layer '{layer.name}' ({layer.kind}) is invisible, skipping."
+                )
+                return None
+            logger.debug(f"Adding layer: '{layer.name}' ({layer.kind})")
+            # Default layer_fn is a plain pixel layer.
+            layer_fn = registry.get(type(layer), self.add_pixel)
+            if isinstance(layer, layers.ShapeLayer) and not is_vector_shape(layer):
+                layer_fn = self.add_pixel
+            with self.layer_context(layer):
+                node = layer_fn(layer, depth=depth, **attrib)
+            if node is not None:
+                self.record_layer_node(layer, node)
+            return node
+        return None
 
     def add_artboard(
         self, layer: layers.Artboard, depth: int = 0, **attrib: str
@@ -232,12 +237,12 @@ class LayerConverter(ConverterProtocol):
             depth: Current nesting depth (for resource limit checking).
 
         Raises:
-            ValueError: If depth exceeds resource_limits.max_layer_depth.
+            ResourceLimitError: If depth exceeds resource_limits.max_layer_depth.
         """
         # Check depth limit
         if self.resource_limits and self.resource_limits.is_layer_depth_limited():
             if depth >= self.resource_limits.max_layer_depth:
-                raise ValueError(
+                raise ResourceLimitError(
                     f"Layer depth {depth} exceeds limit {self.resource_limits.max_layer_depth}. "  # noqa: E501
                     f"PSD has deeply nested layer groups. "
                     f"To process: set PSD2SVG_MAX_LAYER_DEPTH={depth + 50} environment variable, "  # noqa: E501
@@ -248,19 +253,38 @@ class LayerConverter(ConverterProtocol):
             )
 
         for layer in group:
-            if layer.clipping or (
-                not self.include_hidden_layers and not layer.is_visible()
-            ):
-                continue
+            with self.isolate_failure(layer):
+                if layer.clipping or (
+                    not self.include_hidden_layers and not layer.is_visible()
+                ):
+                    continue
 
-            if layer.has_clip_layers(visible=not self.include_hidden_layers):
-                with self.add_clipping_target(layer, depth=depth) as attrib:
-                    if attrib is not None:
-                        for clip_layer in layer.clip_layers:
-                            self.add_layer(clip_layer, depth=depth + 1, **attrib)
-            else:
-                # Regular layer.
-                self.add_layer(layer, depth=depth)
+                if layer.has_clip_layers(visible=not self.include_hidden_layers):
+                    with self.add_clipping_target(layer, depth=depth) as attrib:
+                        if attrib is not None:
+                            for clip_layer in layer.clip_layers:
+                                self.add_layer(clip_layer, depth=depth + 1, **attrib)
+                else:
+                    # Regular layer.
+                    self.add_layer(layer, depth=depth)
+            if self.has_failed(layer):
+                self._report_skipped_clip_layers(layer)
+
+    def _report_skipped_clip_layers(self, base: layers.Layer) -> None:
+        """Report the layers lost along with their failed clipping base."""
+        with self.isolate_failure(base):
+            for layer in base.clip_layers:
+                if self.has_failed(layer):
+                    continue
+                with self.isolate_failure(layer), self.layer_context(layer):
+                    if not self.include_hidden_layers and not layer.is_visible():
+                        continue
+                    self.report(
+                        "layer-failed",
+                        f"Skipped {layer.kind} layer: its clipping base failed.",
+                        severity=Severity.ERROR,
+                        reason="clipping-base",
+                    )
 
     def add_pixel(
         self, layer: layers.Layer, depth: int = 0, **attrib: str

@@ -35,6 +35,9 @@ reproduce faithfully, one entry per case and layer. The codes are listed in
    :members:
    :undoc-members:
 
+.. autoclass:: psd2svg.ResourceLimitError
+   :show-inheritance:
+
 Rasterizers
 -----------
 

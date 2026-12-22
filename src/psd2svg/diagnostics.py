@@ -33,6 +33,8 @@ class Severity(enum.IntEnum):
     """Expected limitation or approximation; the output differs in a known way."""
     WARNING = 1
     """The output is likely wrong and the user can act on it."""
+    ERROR = 2
+    """Part of the PSD is missing from the output."""
 
 
 CATEGORIES: frozenset[str] = frozenset(
@@ -43,6 +45,7 @@ CATEGORIES: frozenset[str] = frozenset(
         "fill",
         "font",
         "gradient",
+        "layer",
         "shape",
         "stroke",
         "text",
@@ -53,6 +56,7 @@ CATEGORIES: frozenset[str] = frozenset(
 LOG_LEVELS: dict[Severity, int] = {
     Severity.NOTE: logging.DEBUG,
     Severity.WARNING: logging.WARNING,
+    Severity.ERROR: logging.ERROR,
 }
 
 
@@ -63,7 +67,7 @@ class Diagnostic:
     Attributes:
         code: Stable kebab-case identifier of the case; its first segment is the
             ``category``.
-        severity: Whether the case is a note or a warning.
+        severity: Whether the case is a note, a warning or an error.
         message: Human-readable description.
         layer: Name of the layer being converted, if any.
         layer_path: Index path from the document root to the layer, counting every

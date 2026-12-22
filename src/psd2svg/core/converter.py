@@ -22,9 +22,19 @@ from psd2svg.diagnostics import (
     DiagnosticCollector,
     Severity,
 )
-from psd2svg.resource_limits import ResourceLimits
+from psd2svg.resource_limits import ResourceLimitError, ResourceLimits
 
 logger = logging.getLogger(__name__)
+
+
+def _layer_name(layer: layers.Layer) -> str | None:
+    """The layer name, or None when it cannot be read."""
+    try:
+        return layer.name
+    except (MemoryError, RecursionError, ResourceLimitError):
+        raise
+    except Exception:
+        return None
 
 
 class Converter(
@@ -94,6 +104,8 @@ class Converter(
             with XHTML wrapping. Import TextWrappingMode from psd2svg.core.text for enum
             values. Only affects bounding box text (ShapeType=1); point text always uses
             native SVG <text> elements.
+        strict: Raise when a layer fails to convert. When False (default), the
+            layer is skipped and reported as a ``layer-failed`` diagnostic.
         font_mapping: Optional custom font mapping dictionary. Takes priority over
             built-in static mapping.
             Format: {"PostScriptName": {"family": str, "style": str, "weight": float}}.
@@ -118,6 +130,7 @@ class Converter(
         include_hidden_layers: bool = False,
         crop_layers_to_canvas: bool = False,
         emit_diagnostics: bool = False,
+        strict: bool = False,
     ) -> None:
         """Initialize the converter internal state."""
         # Source PSD image.
@@ -129,6 +142,7 @@ class Converter(
         self.enable_title = enable_title
         self.enable_class = enable_class
         self.emit_diagnostics = emit_diagnostics
+        self.strict = strict
         self.text_letter_spacing_offset = text_letter_spacing_offset
         self.text_wrapping_mode = text_wrapping_mode
         self.font_mapping = font_mapping
@@ -144,6 +158,7 @@ class Converter(
         self._layer_stack: list[layers.Layer] = []
         self._layer_nodes: dict[tuple[int, ...], ET.Element] = {}
         self._layer_paths: dict[int, tuple[int, ...]] | None = None
+        self._failed_paths: set[tuple[int, ...] | None] = set()
 
         # Initialize the SVG root element.
         self.svg = svg_utils.create_node(
@@ -197,15 +212,63 @@ class Converter(
     ) -> None:
         """Record a diagnostic for the layer being converted, and log it."""
         layer = self._layer_stack[-1] if self._layer_stack else None
+        if code == "layer-failed" and layer is not None:
+            self._failed_paths.add(self._layer_path(layer))
         self.diagnostics.add(
             Diagnostic(
                 code=code,
                 severity=severity,
                 message=message,
-                layer=layer.name if layer is not None else None,
+                layer=_layer_name(layer) if layer is not None else None,
                 layer_path=self._layer_path(layer) if layer is not None else None,
                 detail=detail,
             )
+        )
+
+    @contextlib.contextmanager
+    def isolate_failure(self, layer: layers.Layer) -> Iterator[None]:
+        """Skip the layer converted inside the block if it raises.
+
+        Anything the block added to the current node, any image it registered,
+        and any layer node it recorded is discarded. Resource limits still propagate.
+        """
+        if self.strict:
+            yield
+            return
+
+        parent = self.current
+        children = list(parent)
+        image_count = len(self.images)
+        registered_pixels = self._registered_pixels
+        node_count = len(self._layer_nodes)
+        try:
+            yield
+        except (MemoryError, RecursionError, ResourceLimitError):
+            raise
+        except Exception as e:
+            # Slice assignment also returns nodes an adjustment moved away.
+            parent[:] = children
+            for image_id in list(self.images)[image_count:]:
+                del self.images[image_id]
+            self._registered_pixels = registered_pixels
+            while len(self._layer_nodes) > node_count:
+                self._layer_nodes.popitem()
+            logger.debug(
+                f"Failed to convert layer '{_layer_name(layer)}'", exc_info=True
+            )
+            with self.layer_context(layer):
+                self.report(
+                    "layer-failed",
+                    f"Skipped {layer.kind} layer: {type(e).__name__}: {e}",
+                    severity=Severity.ERROR,
+                    reason="exception",
+                )
+
+    def has_failed(self, layer: layers.Layer) -> bool:
+        """Whether the layer was skipped because it failed to convert."""
+        # Looking up a path indexes the whole tree, so only do it after a failure.
+        return (
+            bool(self._failed_paths) and self._layer_path(layer) in self._failed_paths
         )
 
     def record_layer_node(self, layer: layers.Layer, node: ET.Element) -> None:

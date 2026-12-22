@@ -761,6 +761,20 @@ categories.
 ``data-psd2svg-diagnostics="code1 code2"`` on each layer's SVG element; it is off by
 default, so the output is unchanged.
 
+``layer``
+~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
+   * - ``layer-failed``
+     - error
+     - The layer is missing: it raised an exception, or its clipping base did. A failed group omits its contents. ``strict=True`` raises instead.
+
 ``text``
 ~~~~~~~~
 

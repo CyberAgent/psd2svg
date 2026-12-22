@@ -24,6 +24,10 @@ def _warn_about_elapsed_time(finished: threading.Event, timeout_seconds: int) ->
         )
 
 
+class _Alarm(BaseException):
+    """SIGALRM signal that no ``except Exception`` in the call stack can swallow."""
+
+
 def with_timeout(
     func: Callable[..., T], timeout_seconds: int, *args: Any, **kwargs: Any
 ) -> T:
@@ -73,20 +77,23 @@ def _run_with_timeout(
     if hasattr(signal, "SIGALRM"):
 
         def timeout_handler(signum: int, frame: Any) -> None:
+            raise _Alarm
+
+        old_handler = signal.signal(signal.SIGALRM, timeout_handler)
+        try:
+            signal.alarm(timeout_seconds)
+            try:
+                return func(*args, **kwargs)
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, old_handler)
+        except _Alarm:
             raise TimeoutError(
                 f"PSD conversion timed out after {timeout_seconds} seconds. "
                 f"File may be complex. "
                 f"To process: set PSD2SVG_TIMEOUT={timeout_seconds * 2} environment variable, "  # noqa: E501
                 f"or use ResourceLimits(timeout={timeout_seconds * 2}) in Python API."
-            )
-
-        old_handler = signal.signal(signal.SIGALRM, timeout_handler)
-        signal.alarm(timeout_seconds)
-        try:
-            return func(*args, **kwargs)
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, old_handler)
+            ) from None
     else:
         # Fallback for Windows: use threading
         result: list[Any] = [None]

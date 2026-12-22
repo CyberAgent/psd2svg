@@ -1,4 +1,5 @@
 import argparse
+import collections
 import json
 import logging
 import math
@@ -10,6 +11,9 @@ from psd2svg import Diagnostic, Severity, convert
 from psd2svg.core.typesetting import TextWrappingMode
 from psd2svg.diagnostics import CATEGORIES
 from psd2svg.resource_limits import ResourceLimits
+
+# Exit code when the output is written but layers are missing from it.
+EXIT_LAYERS_SKIPPED = 3
 
 
 def parse_args() -> tuple[argparse.Namespace, argparse.ArgumentParser]:
@@ -65,6 +69,14 @@ def parse_args() -> tuple[argparse.Namespace, argparse.ArgumentParser]:
         "--emit-diagnostics",
         action="store_true",
         help="Set data-psd2svg-diagnostics on SVG elements with diagnostics.",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "Fail when a layer cannot be converted. By default the layer is "
+            f"skipped and the exit code is {EXIT_LAYERS_SKIPPED}."
+        ),
     )
     parser.add_argument(
         "--include-hidden-layers",
@@ -256,13 +268,12 @@ def _plural(count: int, noun: str) -> str:
 
 
 def format_summary(output: str, diagnostics: Sequence[Diagnostic]) -> str:
-    """One-line count of notes and warnings, or an empty string if none."""
-    warnings = sum(d.severity == Severity.WARNING for d in diagnostics)
-    notes = len(diagnostics) - warnings
+    """One-line count of diagnostics by severity, or an empty string if none."""
+    tally = collections.Counter(d.severity for d in diagnostics)
     counts = [
-        _plural(count, noun)
-        for count, noun in ((notes, "note"), (warnings, "warning"))
-        if count
+        _plural(tally[severity], severity.name.lower())
+        for severity in Severity
+        if tally[severity]
     ]
     if not counts:
         return ""
@@ -348,6 +359,7 @@ def main() -> None:
         enable_title=args.enable_title,
         enable_class=args.enable_class,
         emit_diagnostics=args.emit_diagnostics,
+        strict=args.strict,
         include_hidden_layers=args.include_hidden_layers,
         crop_layers_to_canvas=args.crop_layers_to_canvas,
         image_format=args.image_format,
@@ -381,6 +393,9 @@ def main() -> None:
         summary = format_summary(args.output, document.diagnostics)
         if summary:
             print(summary, file=sys.stderr)
+
+    if any(d.code == "layer-failed" for d in document.diagnostics):
+        sys.exit(EXIT_LAYERS_SKIPPED)
 
 
 if __name__ == "__main__":
