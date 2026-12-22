@@ -752,9 +752,17 @@ Diagnostic Codes
 path; font codes concern the document and are added when ``tostring()`` or ``save()``
 resolves fonts.
 
+A code's first segment is its category (``text``, ``font``, ``adjustment``, ...),
+exposed as ``Diagnostic.category`` and listed below in one section per category.
+The CLI ``--report-category`` option (repeatable) limits ``--report`` to the given
+categories.
+
 ``emit_diagnostics=True`` (CLI: ``--emit-diagnostics``) also sets
 ``data-psd2svg-diagnostics="code1 code2"`` on each layer's SVG element; it is off by
 default, so the output is unchanged.
+
+``text``
+~~~~~~~~
 
 .. list-table::
    :header-rows: 1
@@ -787,6 +795,17 @@ default, so the output is unchanged.
    * - ``text-upright-renderer-dependent``
      - note
      - Upright glyphs in vertical text use ``text-orientation``, which only Chromium supports in SVG.
+
+``adjustment``
+~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``adjustment-unsupported``
      - warning
      - An adjustment layer has no SVG equivalent and is omitted (``adjustment``).
@@ -796,33 +815,110 @@ default, so the output is unchanged.
    * - ``adjustment-backdrop-unsupported``
      - note
      - An adjustment inside a clipping or mask context may not apply to its backdrop.
+
+``gradient``
+~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``gradient-unsupported``
      - warning
      - A noise gradient, stripes interpolation, or a gradient type other than linear or radial is not supported (``reason``).
    * - ``gradient-approximated``
      - note
      - Stop midpoints are ignored, or perceptual, linear or smooth interpolation is rendered with classic stops (``reason``).
+
+``fill``
+~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``fill-unsupported``
      - warning
      - Fill content of an unknown kind is omitted (``kind``).
+
+``stroke``
+~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``stroke-unsupported``
      - warning
      - Stroke content of an unknown kind is omitted (``kind``).
    * - ``stroke-alignment-unsupported``
      - note
      - Inner and outer strokes, as a vector stroke or a stroke effect, are rendered centered (``alignment``).
+
+``effect``
+~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``effect-unsupported``
      - warning
      - A layer effect is omitted: satin, bevel and emboss, noise gradient stroke, or gradient overlay and stroke of a type other than linear or radial (``effect``).
    * - ``effect-approximated``
      - note
      - A layer effect is approximated, such as non-softer or gradient inner glow, or a gradient stroke falling back to a solid color (``effect``).
+
+``shape``
+~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``shape-fill-rule-unsupported``
      - note
      - The inverted initial fill rule of a vector mask is ignored.
+
+``blend``
+~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``blend-mode-renderer-dependent``
      - note
      - Mix-blend-mode on a transformed shape with clip-path or mask may not render correctly.
+
+``font``
+~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 10 60
+
+   * - Code
+     - Severity
+     - Meaning
    * - ``font-missing``
      - warning
      - A font was not found on this system; the SVG keeps the PostScript name (``font``).
