@@ -2644,6 +2644,7 @@ def test_vertical_leading_blank_columns_keep_origin(
     )
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     lines = svg.findall(".//text/tspan")
+    assert "x" not in lines[1].attrib
     assert lines[2].get("x") == lines[0].attrib["x"]
     assert float(lines[2].attrib["dx"]) == -60
     assert float(lines[3].attrib["dx"]) == -38.75
@@ -2651,21 +2652,31 @@ def test_vertical_leading_blank_columns_keep_origin(
 
 @requires_playwright
 @requires_noto_sans_cjk
-def test_vertical_manual_leading_matches_photoshop() -> None:
-    """A 40px middle run sets the column size, and a blank column adds 60px."""
-    psd = PSDImage.open(get_fixture("texts/vertical-manual-leading.psd"))
+@pytest.mark.parametrize(
+    "fixture, gaps",
+    [
+        ("vertical-manual-leading", [72, 48, 128]),
+        ("vertical-soft-break", [38, 35]),
+    ],
+)
+def test_vertical_manual_leading_matches_photoshop(
+    fixture: str,
+    gaps: list[int],
+) -> None:
+    """Compare mixed-size columns across blank lines and Shift+Enter breaks."""
+    psd = PSDImage.open(get_fixture(f"texts/{fixture}.psd"))
     document = SVGDocument.from_psd(psd)
     with PlaywrightRasterizer() as rasterizer:
         rendered = rasterizer.from_string(document.tostring(embed_fonts=True))
 
     def column_gaps(image: Image.Image) -> list[float]:
         bounds = _line_ink_bounds(image.transpose(Image.Transpose.ROTATE_90))
-        assert len(bounds) == 4
+        assert len(bounds) == len(gaps) + 1
         centers = [(left + right) / 2 for left, right in bounds]
         return [b - a for a, b in zip(centers, centers[1:])]
 
     expected = column_gaps(psd.composite())
-    assert expected == pytest.approx([72, 48, 128], abs=1)
+    assert expected == pytest.approx(gaps, abs=1)
     assert column_gaps(rendered) == pytest.approx(expected, abs=2)
 
 

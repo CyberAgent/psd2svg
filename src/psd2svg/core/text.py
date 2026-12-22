@@ -1162,10 +1162,14 @@ class TextConverter(ConverterProtocol):
                 visible_size = _visible_font_size(paragraph)
                 uses_manual_leading = _has_manual_leading(paragraph)
                 first_position = i == 0 or (
-                    is_vertical and previous_visible_size is None
+                    is_vertical
+                    and previous_visible_size is None
+                    and visible_size is not None
                 )
                 advance: tuple[float | None, float | None] = (None, None)
-                if i > 0 and paragraph.saved_baseline is None:
+                if paragraph.saved_baseline is not None:
+                    pending_column_advance = 0.0
+                elif i > 0:
                     block_advance = paragraph.compute_leading()
                     if starts_paragraph:
                         block_advance += _paragraph_spacing(
