@@ -150,8 +150,8 @@ def test_clipping_base_failing_after_clipped_layers_rolls_them_back() -> None:
 
     reasons = [d.detail["reason"] for d in _failed(converter.diagnostics.items)]
     assert reasons == ["exception"] + ["clipping-base"] * len(base.clip_layers)
-    # Both the base and the already converted clipped layer are gone.
-    assert list(converter.svg) == []
+    # Only the unrelated background fill is left.
+    assert [node.tag for node in converter.svg] == ["rect"]
     assert converter.images == {}
     assert converter._registered_pixels == 0
 
