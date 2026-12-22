@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Diagnostic categories** (#572)
+  - `Diagnostic.category` is the code prefix (`text`, `font`, ...); `--report` output includes it and `--report-category` filters by it.
+
 - **Substituted fonts reported as a diagnostic** (#566)
   - With `embed_fonts=True` on Linux/macOS, a font matched to a different installed font reports `font-substituted` in `SVGDocument.diagnostics`.
 

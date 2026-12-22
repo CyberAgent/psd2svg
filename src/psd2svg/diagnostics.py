@@ -37,6 +37,22 @@ class Severity(enum.IntEnum):
     """Part of the PSD is missing from the output."""
 
 
+CATEGORIES: frozenset[str] = frozenset(
+    {
+        "adjustment",
+        "blend",
+        "effect",
+        "fill",
+        "font",
+        "gradient",
+        "layer",
+        "shape",
+        "stroke",
+        "text",
+    }
+)
+"""Every ``Diagnostic.category`` that a conversion can produce."""
+
 LOG_LEVELS: dict[Severity, int] = {
     Severity.NOTE: logging.DEBUG,
     Severity.WARNING: logging.WARNING,
@@ -49,7 +65,8 @@ class Diagnostic:
     """One conversion case that the SVG cannot reproduce faithfully.
 
     Attributes:
-        code: Stable kebab-case identifier of the case.
+        code: Stable kebab-case identifier of the case; its first segment is the
+            ``category``.
         severity: Whether the case is a note, a warning or an error.
         message: Human-readable description.
         layer: Name of the layer being converted, if any.
@@ -70,6 +87,11 @@ class Diagnostic:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "detail", MappingProxyType(dict(self.detail)))
+
+    @property
+    def category(self) -> str:
+        """Area of the case: the leading segment of ``code``, such as ``font``."""
+        return self.code.partition("-")[0]
 
     def _key(self) -> tuple[object, ...]:
         return (
