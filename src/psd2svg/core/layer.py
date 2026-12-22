@@ -267,23 +267,24 @@ class LayerConverter(ConverterProtocol):
                 else:
                     # Regular layer.
                     self.add_layer(layer, depth=depth)
-            if layer.clip_layers and self.has_failed(layer):
+            if self.has_failed(layer):
                 self._report_skipped_clip_layers(layer)
 
     def _report_skipped_clip_layers(self, base: layers.Layer) -> None:
         """Report the layers lost along with their failed clipping base."""
-        for layer in base.clip_layers:
-            if self.has_failed(layer):
-                continue
-            with self.isolate_failure(layer), self.layer_context(layer):
-                if not self.include_hidden_layers and not layer.is_visible():
+        with self.isolate_failure(base):
+            for layer in base.clip_layers:
+                if self.has_failed(layer):
                     continue
-                self.report(
-                    "layer-failed",
-                    f"Skipped {layer.kind} layer: its clipping base failed.",
-                    severity=Severity.ERROR,
-                    reason="clipping-base",
-                )
+                with self.isolate_failure(layer), self.layer_context(layer):
+                    if not self.include_hidden_layers and not layer.is_visible():
+                        continue
+                    self.report(
+                        "layer-failed",
+                        f"Skipped {layer.kind} layer: its clipping base failed.",
+                        severity=Severity.ERROR,
+                        reason="clipping-base",
+                    )
 
     def add_pixel(
         self, layer: layers.Layer, depth: int = 0, **attrib: str

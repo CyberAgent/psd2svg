@@ -158,6 +158,7 @@ class Converter(
         self._layer_stack: list[layers.Layer] = []
         self._layer_nodes: dict[tuple[int, ...], ET.Element] = {}
         self._layer_paths: dict[int, tuple[int, ...]] | None = None
+        self._failed_paths: set[tuple[int, ...] | None] = set()
 
         # Initialize the SVG root element.
         self.svg = svg_utils.create_node(
@@ -211,6 +212,8 @@ class Converter(
     ) -> None:
         """Record a diagnostic for the layer being converted, and log it."""
         layer = self._layer_stack[-1] if self._layer_stack else None
+        if code == "layer-failed" and layer is not None:
+            self._failed_paths.add(self._layer_path(layer))
         self.diagnostics.add(
             Diagnostic(
                 code=code,
@@ -226,8 +229,8 @@ class Converter(
     def isolate_failure(self, layer: layers.Layer) -> Iterator[None]:
         """Skip the layer converted inside the block if it raises.
 
-        Anything the block added to the current node, and any image it
-        registered, is discarded. Resource limits still propagate.
+        Anything the block added to the current node, any image it registered,
+        and any layer node it recorded is discarded. Resource limits still propagate.
         """
         if self.strict:
             yield
@@ -237,6 +240,7 @@ class Converter(
         children = list(parent)
         image_count = len(self.images)
         registered_pixels = self._registered_pixels
+        node_count = len(self._layer_nodes)
         try:
             yield
         except (MemoryError, RecursionError, ResourceLimitError):
@@ -247,6 +251,8 @@ class Converter(
             for image_id in list(self.images)[image_count:]:
                 del self.images[image_id]
             self._registered_pixels = registered_pixels
+            while len(self._layer_nodes) > node_count:
+                self._layer_nodes.popitem()
             logger.debug(
                 f"Failed to convert layer '{_layer_name(layer)}'", exc_info=True
             )
@@ -260,11 +266,7 @@ class Converter(
 
     def has_failed(self, layer: layers.Layer) -> bool:
         """Whether the layer was skipped because it failed to convert."""
-        path = self._layer_path(layer)
-        return any(
-            d.code == "layer-failed" and d.layer_path == path
-            for d in self.diagnostics.items
-        )
+        return self._layer_path(layer) in self._failed_paths
 
     def record_layer_node(self, layer: layers.Layer, node: ET.Element) -> None:
         """Remember the node a layer was converted to, for emit_diagnostics."""

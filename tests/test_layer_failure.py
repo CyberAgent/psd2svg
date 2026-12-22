@@ -288,3 +288,32 @@ def test_cli_exit_code(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> No
         with mock.patch.object(sys, "argv", [*argv, "--strict"]):
             with pytest.raises(KeyError):
                 main()
+
+
+def test_failed_group_forgets_its_layer_nodes() -> None:
+    def fail(self: Converter, layer: Any, *args: Any, **kwargs: Any) -> Any:
+        if layer.name == "group":
+            raise KeyError("boom")
+
+    with mock.patch.object(Converter, "apply_stroke_effect", fail):
+        converter = Converter(_grouped_psd(), emit_diagnostics=True)
+        converter.build()
+
+    assert list(converter._layer_nodes) == [(1,)]
+
+
+def test_unreadable_clip_layers_do_not_abort() -> None:
+    psdimage = _grouped_psd()
+    original = PixelLayer.clip_layers
+
+    def clip_layers(self: Any) -> Any:
+        if self.name == "a":
+            raise KeyError("boom")
+        return original.__get__(self)
+
+    with mock.patch.object(PixelLayer, "clip_layers", property(clip_layers)):
+        converter = Converter(psdimage)
+        converter.build()
+
+    assert [d.layer for d in _failed(converter.diagnostics.items)] == ["a"]
+    assert len(converter.images) == 2
