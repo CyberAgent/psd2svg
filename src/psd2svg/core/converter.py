@@ -27,6 +27,14 @@ from psd2svg.resource_limits import ResourceLimitError, ResourceLimits
 logger = logging.getLogger(__name__)
 
 
+def _layer_name(layer: layers.Layer) -> str | None:
+    """The layer name, or None when it cannot be read."""
+    try:
+        return layer.name
+    except Exception:
+        return None
+
+
 class Converter(
     AdjustmentConverter,
     LayerConverter,
@@ -206,7 +214,7 @@ class Converter(
                 code=code,
                 severity=severity,
                 message=message,
-                layer=layer.name if layer is not None else None,
+                layer=_layer_name(layer) if layer is not None else None,
                 layer_path=self._layer_path(layer) if layer is not None else None,
                 detail=detail,
             )
@@ -237,7 +245,9 @@ class Converter(
             for image_id in list(self.images)[image_count:]:
                 del self.images[image_id]
             self._registered_pixels = registered_pixels
-            logger.debug(f"Failed to convert layer '{layer.name}'", exc_info=True)
+            logger.debug(
+                f"Failed to convert layer '{_layer_name(layer)}'", exc_info=True
+            )
             with self.layer_context(layer):
                 self.report(
                     "layer-failed",

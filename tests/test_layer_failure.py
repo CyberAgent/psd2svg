@@ -174,6 +174,61 @@ def test_visibility_check_failure_is_skipped(name: str) -> None:
     assert len(converter.images) == 2
 
 
+def test_from_psd_forwards_strict() -> None:
+    with mock.patch.object(Converter, "_composite_adjustment", _fail):
+        document = SVGDocument.from_psd(PSDImage.open(get_fixture(ADJUSTMENT)))
+        assert _failed(document.diagnostics)
+        with pytest.raises(KeyError):
+            SVGDocument.from_psd(PSDImage.open(get_fixture(ADJUSTMENT)), strict=True)
+
+
+def test_unreadable_layer_name_is_skipped() -> None:
+    psdimage = _grouped_psd()
+    broken = psdimage[1]
+
+    def name(self: Any) -> str:
+        if self is broken:
+            raise KeyError("boom")
+        return str(self._record.name)
+
+    with mock.patch.object(PixelLayer, "name", property(name)):
+        converter = Converter(psdimage, enable_title=True)
+        converter.build()
+
+    (diagnostic,) = _failed(converter.diagnostics.items)
+    assert diagnostic.layer is None
+    assert diagnostic.layer_path == (1,)
+    assert len(converter.images) == 2
+
+
+def test_failure_while_recording_returns_no_node() -> None:
+    psdimage = _grouped_psd()
+    converter = Converter(psdimage)
+    with mock.patch.object(Converter, "record_layer_node", _fail):
+        assert converter.add_layer(psdimage[1]) is None
+    assert list(converter.svg) == []
+
+
+def test_failed_base_check_reports_clipped_layers() -> None:
+    psdimage = PSDImage.open(
+        get_fixture("clipping/clipping-1-raster-with-transform.psd")
+    )
+    base = next(layer for layer in psdimage if layer.has_clip_layers())
+    original = type(base).has_clip_layers
+
+    def fail(self: Any, visible: bool = False) -> bool:
+        if self is base:
+            raise KeyError("boom")
+        return original(self, visible=visible)
+
+    with mock.patch.object(type(base), "has_clip_layers", fail):
+        converter = Converter(psdimage)
+        converter.build()
+
+    reasons = [d.detail["reason"] for d in _failed(converter.diagnostics.items)]
+    assert reasons == ["exception"] + ["clipping-base"] * len(base.clip_layers)
+
+
 def test_strict_raises() -> None:
     with mock.patch.object(Converter, "_composite_adjustment", _fail):
         with pytest.raises(KeyError):

@@ -89,7 +89,6 @@ class LayerConverter(ConverterProtocol):
             adjustments.Threshold: self.add_threshold_adjustment,
             adjustments.Vibrance: self.add_vibrance_adjustment,
         }
-        node = None
         with self.isolate_failure(layer):
             if not self.include_hidden_layers and not layer.is_visible():
                 logger.debug(
@@ -105,7 +104,8 @@ class LayerConverter(ConverterProtocol):
                 node = layer_fn(layer, depth=depth, **attrib)
             if node is not None:
                 self.record_layer_node(layer, node)
-        return node
+            return node
+        return None
 
     def add_artboard(
         self, layer: layers.Artboard, depth: int = 0, **attrib: str
@@ -253,17 +253,13 @@ class LayerConverter(ConverterProtocol):
             )
 
         for layer in group:
-            has_clip_layers = False
             with self.isolate_failure(layer):
                 if layer.clipping or (
                     not self.include_hidden_layers and not layer.is_visible()
                 ):
                     continue
 
-                has_clip_layers = layer.has_clip_layers(
-                    visible=not self.include_hidden_layers
-                )
-                if has_clip_layers:
+                if layer.has_clip_layers(visible=not self.include_hidden_layers):
                     with self.add_clipping_target(layer, depth=depth) as attrib:
                         if attrib is not None:
                             for clip_layer in layer.clip_layers:
@@ -271,7 +267,7 @@ class LayerConverter(ConverterProtocol):
                 else:
                     # Regular layer.
                     self.add_layer(layer, depth=depth)
-            if has_clip_layers and self.has_failed(layer):
+            if layer.clip_layers and self.has_failed(layer):
                 self._report_skipped_clip_layers(layer)
 
     def _report_skipped_clip_layers(self, base: layers.Layer) -> None:
