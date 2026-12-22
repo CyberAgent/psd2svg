@@ -1113,7 +1113,8 @@ class TextConverter(ConverterProtocol):
                 xml_space="preserve" if needs_preserve else None,
             )
 
-        if text_setting.writing_direction == WritingDirection.VERTICAL_RL:
+        is_vertical = text_setting.writing_direction == WritingDirection.VERTICAL_RL
+        if is_vertical:
             svg_utils.set_attribute(text_node, "writing-mode", "vertical-rl")
 
         # Non-uniform scaling shared by every span is applied to the <text> element,
@@ -1159,6 +1160,7 @@ class TextConverter(ConverterProtocol):
         paragraph_offset_y = 0.0
         previous_visible_size: float | None = None
         previous_uses_manual_leading = False
+        pending_column_advance = 0.0
 
         with self.set_current(container_node):
             for i, (paragraph, starts_paragraph) in enumerate(native_lines):
@@ -1167,7 +1169,15 @@ class TextConverter(ConverterProtocol):
                 # empty paragraphs; auto leading already accounts for this change.
                 visible_size = _visible_font_size(paragraph)
                 uses_manual_leading = _has_manual_leading(paragraph)
-                if i > 0 and paragraph.saved_baseline is None:
+                first_position = i == 0 or (
+                    is_vertical
+                    and previous_visible_size is None
+                    and visible_size is not None
+                )
+                advance: tuple[float | None, float | None] = (None, None)
+                if paragraph.saved_baseline is not None:
+                    pending_column_advance = 0.0
+                elif i > 0:
                     block_advance = paragraph.compute_leading()
                     if starts_paragraph:
                         block_advance += _paragraph_spacing(
@@ -1179,12 +1189,18 @@ class TextConverter(ConverterProtocol):
                         and previous_uses_manual_leading
                         and uses_manual_leading
                     ):
-                        block_advance += visible_size - previous_visible_size
-                    advance = _paragraph_advance(
-                        text_setting.writing_direction, block_advance
-                    )
-                else:
-                    advance = (None, None)
+                        # Vertical columns advance between em centers.
+                        size_delta = visible_size - previous_visible_size
+                        block_advance += size_delta / 2 if is_vertical else size_delta
+                    # An empty tspan has no glyph to receive its dx.
+                    if is_vertical and visible_size is None:
+                        pending_column_advance += block_advance
+                    else:
+                        advance = _paragraph_advance(
+                            text_setting.writing_direction,
+                            block_advance + pending_column_advance,
+                        )
+                        pending_column_advance = 0.0
                 if visible_size is not None:
                     previous_visible_size = visible_size
                     previous_uses_manual_leading = uses_manual_leading
@@ -1202,7 +1218,7 @@ class TextConverter(ConverterProtocol):
                     origin_y,
                     advance,
                     paragraph.get_text_anchor(),
-                    first_paragraph=i == 0,
+                    first_paragraph=first_position,
                     uses_native_positioning=uses_native_positioning,
                     saved_position=paragraph.saved_baseline is not None,
                 )

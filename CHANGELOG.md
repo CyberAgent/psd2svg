@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Preserve vertical SVG column spacing across font size changes and blank columns** (#571)
+
 - **Preserve Photoshop’s Japanese punctuation spacing in simple horizontal point text** (#565)
 
 - **Japanese proportional spacing at manual kerning boundaries** (#568)

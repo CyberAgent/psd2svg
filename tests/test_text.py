@@ -2503,7 +2503,7 @@ def test_typesetting_soft_break_runs_form_one_logical_paragraph() -> None:
     "direction, axis, expected",
     [
         (WritingDirection.HORIZONTAL_TB, "dy", [46.0, 27.0]),
-        (WritingDirection.VERTICAL_RL, "dx", [-46.0, -27.0]),
+        (WritingDirection.VERTICAL_RL, "dx", [-38.0, -35.0]),
     ],
 )
 def test_native_soft_break_uses_each_visual_line_size(
@@ -2598,7 +2598,7 @@ def test_foreignobject_soft_break_renders_two_lines(
     "direction, axis, expected",
     [
         (WritingDirection.HORIZONTAL_TB, "dy", [30.0, 46.0, 14.0]),
-        (WritingDirection.VERTICAL_RL, "dx", [-30.0, -46.0, -14.0]),
+        (WritingDirection.VERTICAL_RL, "dx", [-68.0, -22.0]),
     ],
 )
 def test_native_break_handles_empty_and_mixed_size_lines(
@@ -2621,7 +2621,63 @@ def test_native_break_handles_empty_and_mixed_size_lines(
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     lines = svg.findall(".//text/tspan")
     assert len(lines) == 4
-    assert [float(line.attrib[axis]) for line in lines[1:]] == pytest.approx(expected)
+    assert [
+        float(line.attrib[axis]) for line in lines[1:] if axis in line.attrib
+    ] == pytest.approx(expected)
+
+
+def test_vertical_leading_blank_columns_keep_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first glyph needs both the initial x and all preceding advances."""
+    paragraphs = [
+        _manual_line(("\r", 16.0)),
+        _manual_line(("\r", 16.0)),
+        _manual_line(("A", 16.0)),
+        _manual_line(("B", 33.5)),
+    ]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    monkeypatch.setattr(
+        TypeSetting,
+        "writing_direction",
+        property(lambda self: WritingDirection.VERTICAL_RL),
+    )
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert "x" not in lines[1].attrib
+    assert lines[2].get("x") == lines[0].attrib["x"]
+    assert float(lines[2].attrib["dx"]) == -60
+    assert float(lines[3].attrib["dx"]) == -38.75
+
+
+@requires_playwright
+@requires_noto_sans_cjk
+@pytest.mark.parametrize(
+    "fixture, gaps",
+    [
+        ("vertical-manual-leading", [72, 48, 128]),
+        ("vertical-soft-break", [38, 35]),
+    ],
+)
+def test_vertical_manual_leading_matches_photoshop(
+    fixture: str,
+    gaps: list[int],
+) -> None:
+    """Compare mixed-size columns across blank lines and Shift+Enter breaks."""
+    psd = PSDImage.open(get_fixture(f"texts/{fixture}.psd"))
+    document = SVGDocument.from_psd(psd)
+    with PlaywrightRasterizer() as rasterizer:
+        rendered = rasterizer.from_string(document.tostring(embed_fonts=True))
+
+    def column_gaps(image: Image.Image) -> list[float]:
+        bounds = _line_ink_bounds(image.transpose(Image.Transpose.ROTATE_90))
+        assert len(bounds) == len(gaps) + 1
+        centers = [(left + right) / 2 for left, right in bounds]
+        return [b - a for a, b in zip(centers, centers[1:])]
+
+    expected = column_gaps(psd.composite())
+    assert expected == pytest.approx(gaps, abs=1)
+    assert column_gaps(rendered) == pytest.approx(expected, abs=2)
 
 
 @pytest.mark.parametrize(
