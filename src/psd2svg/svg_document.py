@@ -18,7 +18,7 @@ from psd2svg.diagnostics import (
     Severity,
 )
 from psd2svg.rasterizer import BaseRasterizer, PlaywrightRasterizer, ResvgRasterizer
-from psd2svg.resource_limits import ResourceLimits
+from psd2svg.resource_limits import ResourceLimitError, ResourceLimits
 from psd2svg.timeout_utils import with_timeout
 
 logger = logging.getLogger(__name__)
@@ -95,6 +95,7 @@ class SVGDocument:
         include_hidden_layers: bool = False,
         crop_layers_to_canvas: bool = False,
         emit_diagnostics: bool = False,
+        strict: bool = False,
     ) -> "SVGDocument":
         """Create a new SVGDocument from a PSDImage.
 
@@ -115,6 +116,9 @@ class SVGDocument:
                 attributes, producing cleaner SVG output. Set to True to add class
                 attributes for layer types, effects, and semantic roles (e.g.,
                 "shape-layer", "drop-shadow-effect", "fill") for debugging or styling.
+            strict: Raise when a layer fails to convert. When False (default),
+                the layer is skipped and reported as a ``layer-failed``
+                diagnostic. Resource limits always raise.
             emit_diagnostics: Set ``data-psd2svg-diagnostics`` on each layer's node
                 to the space-separated codes of its diagnostics, so the SVG carries
                 them without the document. Default False keeps the output unchanged.
@@ -181,6 +185,7 @@ class SVGDocument:
             enable_title=enable_title,
             enable_class=enable_class,
             emit_diagnostics=emit_diagnostics,
+            strict=strict,
             text_letter_spacing_offset=text_letter_spacing_offset,
             text_wrapping_mode=text_wrapping_mode,
             font_mapping=font_mapping,
@@ -198,6 +203,7 @@ class SVGDocument:
         enable_title: bool,
         enable_class: bool,
         emit_diagnostics: bool,
+        strict: bool,
         text_letter_spacing_offset: float,
         text_wrapping_mode: int,
         font_mapping: dict[str, dict[str, float | str]] | None,
@@ -214,6 +220,7 @@ class SVGDocument:
             enable_title=enable_title,
             enable_class=enable_class,
             emit_diagnostics=emit_diagnostics,
+            strict=strict,
             include_hidden_layers=include_hidden_layers,
             crop_layers_to_canvas=crop_layers_to_canvas,
             text_letter_spacing_offset=text_letter_spacing_offset,
@@ -1160,6 +1167,7 @@ def convert(
     include_hidden_layers: bool = False,
     crop_layers_to_canvas: bool = False,
     emit_diagnostics: bool = False,
+    strict: bool = False,
 ) -> SVGDocument:
     """Convenience method to convert a PSD file to an SVG file.
 
@@ -1183,6 +1191,9 @@ def convert(
             attributes, producing cleaner SVG output. Set to True to add class
             attributes for layer types, effects, and semantic roles (e.g.,
             "shape-layer", "drop-shadow-effect", "fill") for debugging or styling.
+        strict: Raise when a layer fails to convert. When False (default),
+            the layer is skipped and reported as a ``layer-failed``
+            diagnostic. Resource limits always raise.
         emit_diagnostics: Set ``data-psd2svg-diagnostics`` on each layer's node to
             the space-separated codes of its diagnostics. Default False.
         include_hidden_layers: Include layers hidden in Photoshop. When False
@@ -1248,7 +1259,7 @@ def convert(
     if resource_limits.is_file_size_limited():
         file_size = os.path.getsize(input_path)
         if file_size > resource_limits.max_file_size:
-            raise ValueError(
+            raise ResourceLimitError(
                 f"File size {file_size} bytes exceeds limit {resource_limits.max_file_size} bytes. "  # noqa: E501
                 f"To process: set PSD2SVG_MAX_FILE_SIZE={file_size + 1024 * 1024 * 100} environment variable, "  # noqa: E501
                 f"or use ResourceLimits(max_file_size={file_size + 1024 * 1024 * 100}) in Python API."  # noqa: E501
@@ -1265,6 +1276,7 @@ def convert(
         enable_title=enable_title,
         enable_class=enable_class,
         emit_diagnostics=emit_diagnostics,
+        strict=strict,
         include_hidden_layers=include_hidden_layers,
         crop_layers_to_canvas=crop_layers_to_canvas,
         text_letter_spacing_offset=text_letter_spacing_offset,

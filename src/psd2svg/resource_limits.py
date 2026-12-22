@@ -22,6 +22,10 @@ DEFAULT_MAX_OUTPUT_PIXELS = 2**28  # Pixels in one rasterized output (1GiB as RG
 WEBP_MAX_DIMENSION = DEFAULT_MAX_IMAGE_DIMENSION
 
 
+class ResourceLimitError(ValueError):
+    """A resource limit was exceeded; this is never skipped per layer."""
+
+
 @dataclass
 class ResourceLimits:
     """Resource limits for PSD conversion operations.
@@ -332,14 +336,14 @@ class ResourceLimits:
             description: What the bitmap is, used to open the error message.
 
         Raises:
-            ValueError: If ``used + width * height`` exceeds the budget.
+            ResourceLimitError: If ``used + width * height`` exceeds the budget.
         """
         if not self.is_total_pixels_limited():
             return
         total = used + width * height
         if total <= self.max_total_pixels:
             return
-        raise ValueError(
+        raise ResourceLimitError(
             f"{description} ({width}x{height}) brings the total decoded pixels "
             f"to {total}, above limit {self.max_total_pixels}. "
             f"To process: set PSD2SVG_MAX_TOTAL_PIXELS={total + 1000000} "
@@ -355,14 +359,14 @@ class ResourceLimits:
             height: Output height in device pixels.
 
         Raises:
-            ValueError: If ``width * height`` exceeds the cap.
+            ResourceLimitError: If ``width * height`` exceeds the cap.
         """
         if not self.is_output_pixels_limited():
             return
         pixels = width * height
         if pixels <= self.max_output_pixels:
             return
-        raise ValueError(
+        raise ResourceLimitError(
             f"Rasterized output {width:g}x{height:g} ({pixels:g} pixels) exceeds "
             f"limit {self.max_output_pixels}. Lower the dpi, or set "
             f"PSD2SVG_MAX_OUTPUT_PIXELS, or pass max_output_pixels=... to "
@@ -381,7 +385,7 @@ class ResourceLimits:
                 For example ``"Layer 'Background'"`` or ``"Pattern 'Grass'"``.
 
         Raises:
-            ValueError: If either dimension exceeds the limit. The message names
+            ResourceLimitError: If either dimension exceeds the limit. The message names
                 the limit and how to raise it.
         """
         if not self.is_image_dimension_limited():
@@ -403,13 +407,13 @@ class ResourceLimits:
             f"exceed limit {max_dim}x{max_dim}. "
         )
         if max_dim == WEBP_MAX_DIMENSION:
-            raise ValueError(
+            raise ResourceLimitError(
                 prefix + f"WebP has a {WEBP_MAX_DIMENSION}px hard limit. "
                 f"To process images larger than this, use image_format='png' and, "
                 f"if necessary, increase PSD2SVG_MAX_IMAGE_DIMENSION "
                 f"(for example, to {suggested})."
             )
-        raise ValueError(
+        raise ResourceLimitError(
             prefix + f"To process: set PSD2SVG_MAX_IMAGE_DIMENSION={suggested} "
             f"environment variable, or use "
             f"ResourceLimits(max_image_dimension={suggested}) in Python API."

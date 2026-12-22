@@ -763,6 +763,9 @@ default, so the output is unchanged.
    * - Code
      - Severity
      - Meaning
+   * - ``layer-failed``
+     - error
+     - The layer is missing: it raised an exception, or its clipping base did. A failed group omits its contents. ``strict=True`` raises instead.
    * - ``text-wrapping-renderer-dependent``
      - note
      - No saved wraps were applied in ``foreignObject`` mode. The browser chooses line breaks, which can differ from Photoshop.

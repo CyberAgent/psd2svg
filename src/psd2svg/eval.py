@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 def compute_conversion_quality(psdimage: PSDImage, metric: str) -> float:
     """Test conversion quality in the raster format."""
-    rasterized = SVGDocument.from_psd(psdimage).rasterize()
+    rasterized = SVGDocument.from_psd(psdimage, strict=True).rasterize()
     original = psdimage.composite()
     if original.mode != "RGBA":
         original = original.convert("RGBA")
@@ -43,7 +43,7 @@ def create_diff_image(psdimage: PSDImage, amplify: float = 1.0) -> Image.Image:
     Returns:
         A PIL Image showing the differences between original and rasterized images.
     """
-    rasterized = SVGDocument.from_psd(psdimage).rasterize()
+    rasterized = SVGDocument.from_psd(psdimage, strict=True).rasterize()
     original = psdimage.composite()
     if original.mode != "RGB":
         original = original.convert("RGB")

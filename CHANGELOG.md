@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A layer that fails to convert is skipped instead of aborting the conversion** (#NNN)
+  - Reported as `layer-failed` with the new `Severity.ERROR`, and the CLI exits with `3`; `strict=True` or `--strict` raises as before.
+
 ### Added
 
 - **Substituted fonts reported as a diagnostic** (#566)

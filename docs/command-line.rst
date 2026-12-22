@@ -173,6 +173,15 @@ Set the level by name (for example ``DEBUG``). Overrides ``-v`` and ``-q``.
 
    psd2svg input.psd output.svg -vv
 
+Failed Layers
+~~~~~~~~~~~~~
+
+A layer that cannot be converted is left out of the output, logged at ``ERROR`` and reported as ``layer-failed``; the exit code is ``3``. Exceeding a resource limit fails the whole conversion.
+
+**--strict**
+
+Fail on the first layer that cannot be converted.
+
 Diagnostics
 ~~~~~~~~~~~
 
@@ -358,17 +367,19 @@ The command returns the following exit codes:
 * ``0`` - Success
 * ``1`` - General error (file not found, invalid PSD, etc.)
 * ``2`` - Command-line argument error
+* ``3`` - Output written, but layers that failed to convert are missing
 
 You can use these in scripts:
 
 .. code-block:: bash
 
-   if psd2svg input.psd output.svg; then
-     echo "Conversion successful"
-   else
-     echo "Conversion failed with exit code $?"
-     exit 1
-   fi
+   psd2svg input.psd output.svg
+   status=$?
+   case $status in
+     0) echo "Conversion successful" ;;
+     3) echo "Converted with layers missing" ;;
+     *) echo "Conversion failed with exit code $status"; exit 1 ;;
+   esac
 
 Environment Variables
 ---------------------

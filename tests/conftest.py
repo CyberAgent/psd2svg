@@ -1,10 +1,12 @@
 import logging
 import os
 import sys
+from collections.abc import Iterator
 
 import pytest
 
 from psd2svg.core.font_utils import FontInfo
+from psd2svg.diagnostics import Diagnostic, DiagnosticCollector
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +14,31 @@ logger = logging.getLogger(__name__)
 def get_fixture(name: str) -> str:
     """Get a fixture by name."""
     return os.path.join(os.path.dirname(__file__), "fixtures", name)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "allow_skipped_layers: the test expects layers to fail"
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_skipped_layers(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Fail a test whose conversion skipped a layer, which would hide an error."""
+    skipped: list[Diagnostic] = []
+    add = DiagnosticCollector.add
+
+    def record(self: DiagnosticCollector, diagnostic: Diagnostic) -> bool:
+        if diagnostic.code == "layer-failed":
+            skipped.append(diagnostic)
+        return add(self, diagnostic)
+
+    monkeypatch.setattr(DiagnosticCollector, "add", record)
+    yield
+    if not request.node.get_closest_marker("allow_skipped_layers"):
+        assert not skipped, [d.message for d in skipped]
 
 
 def has_font(family: str) -> bool:
