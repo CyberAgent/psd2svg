@@ -406,6 +406,13 @@ spacing from the text styles. Missing or inconsistent ranges, vertical or
 warped text, Shift+Enter, and characters outside the Unicode BMP fall back
 to explicit breaks in native SVG and browser wrapping in XHTML.
 
+For horizontal native text without saved baselines, Western leading uses
+the incoming line's leading between baselines. Japanese leading uses the
+previous line's leading between line tops. A carriage return with its own
+style determines Japanese leading only on a blank line. The baseline offset
+is estimated at 0.85 times the authored font size, so changing font sizes
+can introduce font-dependent errors.
+
 To enable the optional XHTML renderer:
 
 .. code-block:: python
