@@ -360,8 +360,8 @@ instead. Exceeding a resource limit always raises.
                print(diagnostic.code, diagnostic.layer, diagnostic.message)
 
 ``diagnostics`` records where the output differs from the PSD. Font codes are
-added by ``save()`` or ``tostring()``, so read it after saving. See "Diagnostic
-Codes" in :doc:`limitations`.
+added only by ``save()`` or ``tostring()`` with ``embed_fonts=True``. See
+"Diagnostic Codes" in :doc:`limitations`.
 
 **For more error handling information, see** :doc:`configuration`.
 
