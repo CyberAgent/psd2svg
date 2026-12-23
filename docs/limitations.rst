@@ -372,7 +372,8 @@ For extreme warp values (absolute value > 50), the ``<textPath>`` gets a
   Photoshop-equivalent placement and stretching of multiple paragraphs are
   not supported (see `issue #547 <https://github.com/CyberAgent/psd2svg/issues/547>`_)
 * Text wrapping with warp not yet implemented
-* Unsupported warp styles fall back to straight line rendering
+* Unsupported warp styles are rendered as unwarped text and reported as
+  ``text-warp-unsupported``
 
 **Example:**
 
@@ -804,6 +805,9 @@ default, so the output is unchanged.
    * - ``text-kerning-approximated``
      - note
      - A style run uses optical kerning, which is approximated with font metrics kerning.
+   * - ``text-warp-unsupported``
+     - warning
+     - The warp style (``warp_style``) is not supported; the text is rendered unwarped.
    * - ``text-overflow``
      - warning
      - Text needs more room than its box (``required`` and ``available`` in px) and renders outside it.

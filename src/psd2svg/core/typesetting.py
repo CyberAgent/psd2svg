@@ -1020,8 +1020,8 @@ class TypeSetting:
         )
 
     def has_warp(self) -> bool:
-        """Check if the text has a warp effect applied."""
-        return self.warp_style is not None and self.warp_style != "warpNone"
+        """Check if the text has a warp that is converted to a path."""
+        return self.warp_style == "warpArc"
 
     def get_warp_path(self, layer_scale: float = 1.0) -> str:
         """Generate SVG path data for the warp effect at the emitted layer scale."""

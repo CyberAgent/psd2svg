@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Text with an unsupported warp style no longer disappears in Chromium** (#581)
+  - Rendered unwarped and reported as `text-warp-unsupported`.
+
 - **Respect Western and Japanese leading across horizontal SVG line breaks and blank lines** (#577)
 
 - **Preserve vertical SVG column spacing across font size changes and blank columns** (#571)

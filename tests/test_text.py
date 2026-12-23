@@ -3309,6 +3309,44 @@ def test_centered_point_text_bounds_offset_matches_psd_composite() -> None:
     assert np.mean((converted - original) ** 2) < 1000
 
 
+def _with_warp_style(style: str) -> PSDImage:
+    """Open an arc-warped fixture with its warp style replaced in memory."""
+    psdimage = PSDImage.open(get_fixture("texts/text-warp-arc-h+50.psd"))
+    layer = next(
+        layer for layer in psdimage.descendants() if isinstance(layer, TypeLayer)
+    )
+    layer._data.warp[b"warpStyle"].enum = style.encode("ascii")
+    return psdimage
+
+
+def test_unsupported_warp_renders_as_unwarped_text() -> None:
+    """An unsupported warp matches unwarped output and is reported."""
+    unwarped = SVGDocument.from_psd(_with_warp_style("warpNone"))
+    document = SVGDocument.from_psd(_with_warp_style("warpFlag"))
+    assert document.svg.find(".//textPath") is None
+    assert document.tostring() == unwarped.tostring()
+    (diagnostic,) = [
+        d for d in document.diagnostics if d.code == "text-warp-unsupported"
+    ]
+    assert diagnostic.severity == Severity.WARNING
+    assert diagnostic.detail["warp_style"] == "warpFlag"
+    assert diagnostic.layer is not None
+    assert all(d.code != "text-warp-unsupported" for d in unwarped.diagnostics)
+
+
+@requires_playwright
+def test_unsupported_warp_text_is_visible_in_chromium() -> None:
+    """Hiding the text must change the Chromium rendering."""
+    document = SVGDocument.from_psd(_with_warp_style("warpFlag"))
+    with PlaywrightRasterizer() as rasterizer:
+        visible = document.rasterize(rasterizer=rasterizer)
+        text = document.svg.find(".//text")
+        assert text is not None
+        text.set("display", "none")
+        hidden = document.rasterize(rasterizer=rasterizer)
+    assert not np.array_equal(np.asarray(visible), np.asarray(hidden))
+
+
 def test_warped_point_text_keeps_its_path_midpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
