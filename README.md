@@ -79,6 +79,8 @@ image.save('output.png')
 
 ## Known Limitations
 
+Cases where the output differs from the PSD are listed in `SVGDocument.diagnostics`, and by the CLI's `--report text` option. A layer that fails to convert is skipped unless `strict=True` or `--strict` is given.
+
 - **Text rendering**: Requires matching system fonts; rendering may differ from Photoshop if fonts are unavailable or substituted
 - **Text wrapping**: Native SVG preserves saved Photoshop line breaks in supported horizontal text boxes. `--text-wrapping-mode foreignobject` or `text_wrapping_mode=TextWrappingMode.FOREIGN_OBJECT` uses browser wrapping when saved breaks are unavailable. Requires a browser renderer. ResvgRasterizer does not support `<foreignObject>`.
 - **Blending modes**: Some advanced modes approximated due to CSS spec limitations (Dissolve, Linear Burn/Dodge, Darker/Lighter Color, Vivid/Linear/Pin Light, Hard Mix, Subtract, Divide)

@@ -337,11 +337,13 @@ Optimize for maximum compatibility across viewers:
 Error Handling
 --------------
 
-Always wrap conversion operations in try-except blocks:
+A layer that fails to convert is skipped without raising. Check
+``document.diagnostics`` for ``layer-failed``, or pass ``strict=True`` to raise
+instead. Exceeding a resource limit always raises.
 
 .. code-block:: python
 
-   from psd2svg import SVGDocument
+   from psd2svg import Severity, SVGDocument
    from psd_tools import PSDImage
 
    try:
@@ -352,6 +354,14 @@ Always wrap conversion operations in try-except blocks:
        print("PSD file not found")
    except Exception as e:
        print(f"Conversion failed: {e}")
+   else:
+       for diagnostic in document.diagnostics:
+           if diagnostic.severity >= Severity.WARNING:
+               print(diagnostic.code, diagnostic.layer, diagnostic.message)
+
+``diagnostics`` records where the output differs from the PSD. Font codes are
+added by ``save()`` or ``tostring()``, so read it after saving. See "Diagnostic
+Codes" in :doc:`limitations`.
 
 **For more error handling information, see** :doc:`configuration`.
 
