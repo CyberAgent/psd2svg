@@ -441,6 +441,26 @@ def _visible_font_size(paragraph: Paragraph) -> float | None:
     return max(sizes) if sizes else None
 
 
+def _horizontal_advance(previous: Paragraph, current: Paragraph) -> float:
+    """Use the incoming paragraph's leading convention for this break."""
+    if current.style.leading_type != 1:
+        return current.compute_leading()
+
+    # Only a blank line takes its metrics from the carriage return.
+    def measured_spans(line: Paragraph) -> list[Span]:
+        return [span for span in line if span.text.strip("\r")] or line.spans
+
+    spans = measured_spans(previous)
+    leading = max(
+        span.style.compute_leading(previous.style.auto_leading) for span in spans
+    )
+    # Japanese leading measures top to top. The baseline offset is about
+    # 0.85 em of the authored size, independent of character scaling.
+    previous_size = max(span.style.font_size for span in spans)
+    current_size = max(span.style.font_size for span in measured_spans(current))
+    return leading + 0.85 * (current_size - previous_size)
+
+
 def _has_manual_leading(paragraph: Paragraph) -> bool:
     """Whether every visible run uses an authored leading value."""
     return all(
@@ -1160,47 +1180,44 @@ class TextConverter(ConverterProtocol):
         paragraph_offset_y = 0.0
         previous_visible_size: float | None = None
         previous_uses_manual_leading = False
-        pending_column_advance = 0.0
+        pending_advance = 0.0
 
         with self.set_current(container_node):
             for i, (paragraph, starts_paragraph) in enumerate(native_lines):
-                # With manual leading, Photoshop also advances by the change in
-                # visible authored size. Keep the last visible line's size across
-                # empty paragraphs; auto leading already accounts for this change.
                 visible_size = _visible_font_size(paragraph)
-                uses_manual_leading = _has_manual_leading(paragraph)
+                uses_manual_leading = is_vertical and _has_manual_leading(paragraph)
                 first_position = i == 0 or (
-                    is_vertical
-                    and previous_visible_size is None
-                    and visible_size is not None
+                    previous_visible_size is None
+                    and (not is_vertical or visible_size is not None)
                 )
                 advance: tuple[float | None, float | None] = (None, None)
                 if paragraph.saved_baseline is not None:
-                    pending_column_advance = 0.0
+                    pending_advance = 0.0
                 elif i > 0:
-                    block_advance = paragraph.compute_leading()
-                    if starts_paragraph:
-                        block_advance += _paragraph_spacing(
-                            paragraphs[i - 1], paragraph
-                        )
+                    previous = paragraphs[i - 1]
+                    block_advance = (
+                        paragraph.compute_leading()
+                        if is_vertical
+                        else _horizontal_advance(previous, paragraph)
+                    )
                     if (
-                        previous_visible_size is not None
+                        is_vertical
+                        and previous_visible_size is not None
                         and visible_size is not None
                         and previous_uses_manual_leading
                         and uses_manual_leading
                     ):
                         # Vertical columns advance between em centers.
-                        size_delta = visible_size - previous_visible_size
-                        block_advance += size_delta / 2 if is_vertical else size_delta
-                    # An empty tspan has no glyph to receive its dx.
-                    if is_vertical and visible_size is None:
-                        pending_column_advance += block_advance
-                    else:
+                        block_advance += (visible_size - previous_visible_size) / 2
+                    if starts_paragraph:
+                        block_advance += _paragraph_spacing(previous, paragraph)
+                    # Empty tspans have no glyph to receive dx or dy.
+                    pending_advance += block_advance
+                    if visible_size is not None:
                         advance = _paragraph_advance(
-                            text_setting.writing_direction,
-                            block_advance + pending_column_advance,
+                            text_setting.writing_direction, pending_advance
                         )
-                        pending_column_advance = 0.0
+                        pending_advance = 0.0
                 if visible_size is not None:
                     previous_visible_size = visible_size
                     previous_uses_manual_leading = uses_manual_leading

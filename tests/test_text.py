@@ -2356,10 +2356,8 @@ def test_large_trailing_space_affects_line_position_in_photoshop() -> None:
     # 100px space would instead put the taller B below A.
     assert reference[0][1] - reference[0][0] > reference[1][1] - reference[1][0]
     assert actual[0][1] - actual[0][0] > actual[1][1] - actual[1][0]
-    # The SVG's relative ink-top offset differs by about 12px; this loose bound
-    # checks placement without asserting pixel-level agreement with Photoshop.
     assert actual[1][0] - actual[0][0] == pytest.approx(
-        reference[1][0] - reference[0][0], abs=20
+        reference[1][0] - reference[0][0], abs=4
     )
 
 
@@ -2384,7 +2382,7 @@ def test_soft_break_ink_positions_match_photoshop() -> None:
     assert "\x03" not in ET.tostring(document.svg, encoding="unicode")
     lines = document.svg.findall(".//text/tspan")
     assert len(lines) == 2
-    assert float(lines[1].attrib["dy"]) == pytest.approx(46.0)
+    assert float(lines[1].attrib["dy"]) == pytest.approx(43.6)
     rendered = document.rasterize(rasterizer=ResvgRasterizer())
     reference = _line_ink_tops(psdimage.composite())
     actual = _line_ink_tops(rendered)
@@ -2393,10 +2391,10 @@ def test_soft_break_ink_positions_match_photoshop() -> None:
 
 
 @pytest.mark.parametrize("vertical_scale", [1.0, 1.5])
-def test_native_break_uses_manual_leading_and_unscaled_size_difference(
+def test_western_manual_leading_uses_baseline_distance(
     monkeypatch: pytest.MonkeyPatch, vertical_scale: float
 ) -> None:
-    """Manual leading adds the authored size change, regardless of character scale."""
+    """Western leading is independent of the size change and character scale."""
     monkeypatch.setattr(StyleSheet, "auto_leading", property(lambda self: False))
     monkeypatch.setattr(StyleSheet, "leading", property(lambda self: 30.0))
     monkeypatch.setattr(
@@ -2406,7 +2404,7 @@ def test_native_break_uses_manual_leading_and_unscaled_size_difference(
     lines = svg.findall(".//text/tspan")
     assert len(lines) == 4
     assert [float(line.attrib["dy"]) for line in lines[1:]] == pytest.approx(
-        [30 + 8 / 3] * 3, abs=0.01
+        [30.0] * 3, abs=0.01
     )
 
 
@@ -2435,48 +2433,88 @@ def _manual_line(*runs: tuple[str, float]) -> Paragraph:
 
 
 @pytest.mark.parametrize(
-    "first_auto, second_auto, sizes, expected_advance",
+    "leading_type, expected", [(0, [50.0, 69.2]), (1, [32.8, 86.4])]
+)
+def test_native_leading_transitions(leading_type: int, expected: list[float]) -> None:
+    """An auto → manual → blank → auto sequence uses the paragraph convention."""
+    mode = "above" if leading_type else "below"
+    psd, setting = _first_text_setting(f"texts/leading-{mode}-transitions.psd")
+    paragraphs = list(setting)
+    assert [p.style.leading_type for p in paragraphs] == [leading_type] * 4
+    assert [p.spans[0].style.auto_leading for p in paragraphs] == [
+        True,
+        False,
+        False,
+        True,
+    ]
+    assert [p.compute_leading() for p in paragraphs] == pytest.approx(
+        [19.2, 50, 50, 19.2]
+    )
+    lines = SVGDocument.from_psd(psd).svg.findall(".//text/tspan")
+    assert len(lines) == 4
+    assert "dy" not in lines[2].attrib
+    assert [float(lines[i].attrib["dy"]) for i in (1, 3)] == pytest.approx(expected)
+
+
+@requires_playwright
+@pytest.mark.skipif(not has_font("Times New Roman"), reason="Times New Roman missing")
+@pytest.mark.parametrize(
+    "fixture, line_count",
     [
-        (True, False, (16.0, 32.0), 30.0),
-        (False, True, (32.0, 16.0), 19.2),
+        ("leading-above-transitions", 3),
+        ("leading-below-transitions", 3),
+        ("leading-above-large-return", 2),
+        ("leading-above-blank", 2),
+        ("leading-above-scaled", 2),
     ],
 )
-def test_native_break_between_auto_and_manual_leading_has_no_size_correction(
-    monkeypatch: pytest.MonkeyPatch,
-    first_auto: bool,
-    second_auto: bool,
-    sizes: tuple[float, float],
-    expected_advance: float,
+def test_native_leading_transitions_match_photoshop(
+    fixture: str, line_count: int
 ) -> None:
-    """Pin the unmeasured leading-transition behavior tracked in #545."""
-    paragraphs = []
-    for content, size, auto in zip("AB", sizes, (first_auto, second_auto)):
-        paragraphs.append(
-            Paragraph(
-                style=ParagraphSheet(name="", default_style_sheet=0, properties={}),
-                spans=[
-                    Span(
-                        0,
-                        1,
-                        content,
-                        StyleSheet(
-                            name="",
-                            style_sheet_data={
-                                "FontSize": size,
-                                "AutoLeading": auto,
-                                "Leading": 30.0,
-                            },
-                        ),
-                    )
-                ],
-            )
-        )
-    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    """Compare relative ink positions on the transparent Photoshop canvas."""
+    psd = PSDImage.open(get_fixture(f"texts/{fixture}.psd"))
+    rendered = SVGDocument.from_psd(psd).rasterize(rasterizer=PlaywrightRasterizer())
 
-    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
-    lines = svg.findall(".//text/tspan")
-    assert len(lines) == 2
-    assert float(lines[1].attrib["dy"]) == pytest.approx(expected_advance)
+    def tops(image: Image.Image) -> list[int]:
+        background = Image.new("RGB", image.size, "white")
+        background.paste(image, mask=image.getchannel("A"))
+        return _line_ink_tops(background)
+
+    reference = tops(psd.composite())
+    actual = tops(rendered)
+    assert len(reference) == len(actual) == line_count
+    assert [y - actual[0] for y in actual] == pytest.approx(
+        [y - reference[0] for y in reference], abs=2
+    )
+
+
+@pytest.mark.parametrize(
+    "fixture, expected",
+    [
+        ("large-return", 38.4 - 0.85 * 16),
+        ("blank", 38.4 + 120 - 0.85 * 16),
+        ("scaled", 80 + 0.85 * 16),
+    ],
+)
+def test_japanese_leading_uses_authored_line_metrics(
+    fixture: str, expected: float
+) -> None:
+    """A 100px return contributes only on a blank line. Scaling leaves dy unchanged."""
+    psd, setting = _first_text_setting(f"texts/leading-above-{fixture}.psd")
+    paragraphs = list(setting)
+    assert all(line.style.leading_type == 1 for line in paragraphs)
+    if fixture == "scaled":
+        assert all(
+            span.style.vertical_scale == 2 for line in paragraphs for span in line
+        )
+    else:
+        assert any(
+            span.text == "\r" and span.style.font_size == 100
+            for line in paragraphs
+            for span in line
+        )
+    lines = SVGDocument.from_psd(psd).svg.findall(".//text/tspan")
+    assert float(lines[-1].attrib["dy"]) == pytest.approx(expected)
 
 
 def test_native_break_size_excludes_carriage_return() -> None:
@@ -2502,7 +2540,7 @@ def test_typesetting_soft_break_runs_form_one_logical_paragraph() -> None:
 @pytest.mark.parametrize(
     "direction, axis, expected",
     [
-        (WritingDirection.HORIZONTAL_TB, "dy", [46.0, 27.0]),
+        (WritingDirection.HORIZONTAL_TB, "dy", [43.6, 43.0]),
         (WritingDirection.VERTICAL_RL, "dx", [-38.0, -35.0]),
     ],
 )
@@ -2514,9 +2552,9 @@ def test_native_soft_break_uses_each_visual_line_size(
 ) -> None:
     """Shift+Enter breaks a line without applying paragraph spacing."""
     first = _manual_line(("A\x03", 16.0), ("B\r", 32.0))
-    first.style.properties["SpaceAfter"] = 8.0
+    first.style.properties.update(SpaceAfter=8.0, LeadingType=1)
     second = _manual_line(("C", 16.0))
-    second.style.properties["SpaceBefore"] = 5.0
+    second.style.properties.update(SpaceBefore=5.0, LeadingType=0)
     monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter([first, second]))
     monkeypatch.setattr(
         TypeSetting, "writing_direction", property(lambda self: direction)
@@ -2539,7 +2577,20 @@ def test_native_consecutive_soft_breaks_keep_blank_line(
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     lines = svg.findall(".//text/tspan")
     assert len(lines) == 3
-    assert [float(line.attrib["dy"]) for line in lines[1:]] == [30.0, 30.0]
+    assert "dy" not in lines[1].attrib
+    assert float(lines[2].attrib["dy"]) == 60.0
+
+
+def test_native_initial_blank_lines_keep_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An initial blank tspan cannot position the first visible glyph."""
+    paragraphs = [_manual_line((text, 16.0)) for text in ("\r", "\r", "H")]
+    monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
+    svg = convert_psd_to_svg("texts/font-sizes-1.psd")
+    lines = svg.findall(".//text/tspan")
+    assert lines[2].attrib["y"] == lines[0].attrib["y"]
+    assert float(lines[2].attrib["dy"]) == 60.0
 
 
 def test_native_trailing_soft_break_keeps_blank_line(
@@ -2552,7 +2603,7 @@ def test_native_trailing_soft_break_keeps_blank_line(
     svg = convert_psd_to_svg("texts/font-sizes-1.psd")
     lines = svg.findall(".//text/tspan")
     assert len(lines) == 2
-    assert float(lines[1].attrib["dy"]) == pytest.approx(30.0)
+    assert "dy" not in lines[1].attrib
     assert "".join(lines[1].itertext()) == ""
     assert "\x03" not in ET.tostring(svg, encoding="unicode")
 
@@ -2597,7 +2648,7 @@ def test_foreignobject_soft_break_renders_two_lines(
 @pytest.mark.parametrize(
     "direction, axis, expected",
     [
-        (WritingDirection.HORIZONTAL_TB, "dy", [30.0, 46.0, 14.0]),
+        (WritingDirection.HORIZONTAL_TB, "dy", [73.6, 16.4]),
         (WritingDirection.VERTICAL_RL, "dx", [-68.0, -22.0]),
     ],
 )
@@ -2614,6 +2665,8 @@ def test_native_break_handles_empty_and_mixed_size_lines(
         _manual_line(("B", 8.0), ("C", 32.0), ("\r", 100.0)),
         _manual_line(("D", 16.0)),
     ]
+    for line in paragraphs:
+        line.style.properties["LeadingType"] = 1
     monkeypatch.setattr(TypeSetting, "__iter__", lambda self: iter(paragraphs))
     monkeypatch.setattr(
         TypeSetting, "writing_direction", property(lambda self: direction)
