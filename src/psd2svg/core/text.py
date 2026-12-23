@@ -992,6 +992,15 @@ class TextConverter(ConverterProtocol):
                 "font metrics kerning instead.",
             )
 
+        warp_style = text_setting.warp_style
+        if warp_style not in (None, "warpNone") and not text_setting.has_warp():
+            self.report(
+                "text-warp-unsupported",
+                "Only arc text warp is supported; the text is rendered unwarped.",
+                severity=Severity.WARNING,
+                warp_style=warp_style,
+            )
+
         # Determine if we should use foreignObject
         # Only use for bounding box text when explicitly enabled
         use_foreign_object = (
@@ -1022,7 +1031,7 @@ class TextConverter(ConverterProtocol):
         # curved path. At either endpoint that extends text past the path and
         # clips glyphs. Use the actual path length for supported single lines.
         text_length = None
-        if text_setting.warp_style == "warpArc" and abs(text_setting.warp_value) > 50:
+        if abs(text_setting.warp_value) > 50:
             text_length = (
                 svg_utils.num2str(text_setting.get_warp_path_length())
                 if single_paragraph
