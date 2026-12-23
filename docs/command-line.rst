@@ -191,6 +191,10 @@ After a conversion that recorded diagnostics, one line goes to stderr, for examp
 
 Write every diagnostic as ``text`` or ``json`` instead of the summary line. Each JSON entry has ``code``, ``severity``, ``message``, ``layer``, ``layer_path`` and ``detail``.
 
+**--report-category CATEGORY**
+
+Limit ``--report`` to one category, the code prefix such as ``font`` or ``text``. Repeatable. Requires ``--report``.
+
 **--report-file PATH**
 
 Where ``--report`` writes; ``-`` (default) is stdout. Requires ``--report``. Non-finite numbers in ``detail`` appear as ``null`` in JSON.
