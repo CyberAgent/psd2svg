@@ -189,21 +189,21 @@ For detailed feature documentation, configuration options, and usage examples, r
 
 Use `psd-tools` API to inspect PSD content. Don't forget to use `uv run python` to explore the package API in the uv-managed environment.
 
-For inspecting low-level structure in PSD file, you can use the instance method provided by specific layer type, or access the `_record` attribute of each layer:
+For inspecting low-level structure in PSD file, you can use the instance method provided by specific layer type, or access the `_record` attribute of each layer. Run the script with `uv run --with ipython python` for the pretty printer:
 
 ```python
 from psd_tools import PSDImage
 from psd_tools.api.adjustments import Posterize
-from IPython.display import display
+from IPython.lib.pretty import pprint
 
 psdimage = PSDImage.open("tests/fixtures/adjustments/posterize-levels4.psd")
-display(psdimage)   # Use IPython to pretty-print the PSD layer structure
+pprint(psdimage)    # PSD layer tree
 
 for layer in psdimage.descendants():
     if isinstance(layer, Posterize) and layer.is_visible():
         print(layer)              # Layer object
         print(layer.posterize)    # Specific layer has specific attribute
-        display(layer._record)    # Low-level record supports pretty printing via IPython
+        pprint(layer._record)     # Every field of the low-level record
 ```
 
 Text layers have a wrapper class `TypeSetting` in psd2svg. Use the following approach:
@@ -214,7 +214,7 @@ from psd_tools.api.layers import TypeLayer
 from psd2svg.core.typesetting import TypeSetting
 
 psdimage = PSDImage.open("tests/fixtures/texts/style-tsume.psd")
-for layer in psd.descendants():
+for layer in psdimage.descendants():
     if isinstance(layer, TypeLayer) and layer.is_visible():
         text_setting = TypeSetting(layer._data)
         for paragraph in text_setting:

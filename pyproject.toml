@@ -49,7 +49,6 @@ dev = [
     "pytest",
     "mypy",
     "ruff",
-    "ipykernel>=6.30.1",
 ]
 docs = [
     "sphinx>=7.0",
