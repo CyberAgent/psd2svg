@@ -7,10 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- **A layer that fails to convert is skipped instead of aborting the conversion** (#574)
-  - Reported as `layer-failed` with the new `Severity.ERROR`, and the CLI exits with `3`; `strict=True` or `--strict` raises as before.
+## [0.16.0] - 2026-12-23
 
 ### Added
 
@@ -44,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Warnings when conversion approaches resource limits** (#501)
   - Warn once per conversion at 80% of file-size and layer-depth limits, 90% of the image-dimension limit, and 50% and 75% of the timeout.
 
+### Changed
+
+- **A layer that fails to convert is skipped instead of aborting the conversion** (#574)
+  - Reported as `layer-failed` with the new `Severity.ERROR`, and the CLI exits with `3`; `strict=True` or `--strict` raises as before.
+
 ### Fixed
 
 - **Text with an unsupported warp style no longer disappears in Chromium** (#581)
@@ -57,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Japanese proportional spacing at manual kerning boundaries** (#568)
 
-- **Native SVG preserves Photoshop line breaks and baselines in supported paragraph text boxes** (#534)
+- **Native SVG preserves Photoshop line breaks and baselines in supported paragraph text boxes** (#562)
 
 - **Load fonts from percent-encoded file URLs in resvg** (#558)
   - The resvg rasterizer now decodes spaces and non-ASCII characters in local font paths before checking whether the files exist.
@@ -67,14 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Negative manual kerning after narrow characters** (#560)
   - Limit negative horizontal kerning using Photoshop's saved character advances, with median widths as a fallback.
 
-- **Preserve Photoshop wraps and improve paragraph spacing in `foreignObject` text** (#534, #543)
+- **Preserve Photoshop wraps and improve paragraph spacing in `foreignObject` text** (#555)
   - Use saved breaks for compatible horizontal text boxes and adjust CSS line spacing when font size changes between paragraphs.
 
 - **Single-paragraph warped text follows paragraph alignment on its path** (#541)
   - Set `textPath` startOffset to the start, midpoint, or end for left, center, or right alignment.
 - **Native text lines keep their position when font size changes across a break** (#539)
   - Font-size changes after paragraph and Shift+Enter breaks no longer displace manually led lines.
-- **Tracked text can render wider than in Photoshop** (#529)
+- **Tracked text can render wider than in Photoshop** (#540)
   - Remove trailing tracking from left-aligned SVG lines as well as centered and right-aligned lines, while preserving terminal ASCII kerning pairs in the resolved font.
 - **Manual kerning on the first character positions the line** (#537)
   - Normalize the first drawable character's kerning to a font-relative line offset before the text transform.
@@ -82,10 +84,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Use the bounds midpoint as the local horizontal anchor before applying the layer transform.
 - **Vertical paragraph indents follow the text direction** (#525)
   - Start and end indents in `foreignObject` text use logical inline padding.
-- **Restore SVG element names after loading an exported document** (#502)
+- **Restore SVG element names after loading an exported document** (#517)
   - Export and load round trips retain unprefixed SVG tags and work with optimization and image handling.
 - **Mixed-size runs in native bounding box text align to Photoshop's baseline** (#519)
   - Place the first baseline explicitly so runs with different font sizes keep their alignment.
+
+- **Playwright rasterization loads resolved fonts in Chromium** (#511)
+  - Playwright embeds the used glyph subsets as data URIs; Resvg continues to use local font files.
+
+### Dependencies
+
+- **Bumped tornado, docutils and `github/codeql-action`** (#520, #578, #573)
 
 ## [0.15.0] - 2026-10-30
 
@@ -115,9 +124,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Resolves the open Pillow Dependabot advisories; the minimum is now `pillow>=13.0.0`.
 
 ### Fixed
-
-- **Playwright rasterization loads resolved fonts in Chromium** (#511)
-  - Playwright embeds the used glyph subsets as data URIs; Resvg continues to use local font files.
 
 - **XHTML namespace declarations survive unrevised names in `foreignObject`** (#495)
   - Prefixed attributes and tags keep their declarations, including Unicode names and
@@ -706,7 +712,8 @@ See [limitations.rst](https://psd2svg.readthedocs.io/en/latest/limitations.html)
 
 Previous releases - see git history for details.
 
-[Unreleased]: https://github.com/CyberAgent/psd2svg/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/CyberAgent/psd2svg/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/CyberAgent/psd2svg/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/CyberAgent/psd2svg/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/CyberAgent/psd2svg/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/CyberAgent/psd2svg/compare/v0.12.1...v0.13.0
