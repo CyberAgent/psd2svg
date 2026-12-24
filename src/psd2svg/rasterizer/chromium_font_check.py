@@ -40,9 +40,33 @@ _SLICE_DEPTH = 50
 
 _NON_RENDERED = frozenset({"desc", "metadata", "script", "style", "title"})
 
-_STYLE_FAMILY_RE = re.compile(r"(?:^|;)\s*font-family\s*:\s*([^;]+)", re.IGNORECASE)
-# Not part of the value that CSS.supports() judges.
-_IMPORTANT_RE = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
+# A family no document requests, inherited by text that requests none.
+_UNSET = "psd2svg-unset"
+
+# Chromium drops an invalid declaration, such as an unquoted name ending in a
+# number, so computed style no longer names it. Quoting it in place lets the
+# cascade decide whether it is the requested family.
+_PREPARE_SCRIPT = """unset => {
+    const repair = value => {
+        if (CSS.supports('font-family', value)) return value;
+        const first = value.split(',')[0].trim();
+        if (first && CSS.supports('font-family', first)) return first;
+        return JSON.stringify(first.replace(/^['"]|['"]$/g, ''));
+    };
+    for (const element of document.querySelectorAll('svg, svg *')) {
+        const attribute = element.getAttribute('font-family');
+        if (attribute !== null) {
+            element.setAttribute('font-family', repair(attribute));
+        }
+        const style = element.getAttribute('style');
+        if (style !== null) {
+            element.setAttribute('style', style.replace(
+                /((?:^|;)\\s*font-family\\s*:\\s*)([^;!]+)/gi,
+                (match, name, value) => name + repair(value.trim())));
+        }
+    }
+    document.body.style.setProperty('font-family', unset, 'important');
+}"""
 
 
 def _first_family(value: str) -> tuple[str, bool]:
@@ -55,23 +79,14 @@ def _first_family(value: str) -> tuple[str, bool]:
     return double if double is not None else single, True
 
 
-def _text_nodes(
-    node: dict[str, Any], declared: str | None = None
-) -> Iterator[tuple[int, int, str | None]]:
-    """Yield (text node, parent node, declared font-family) below an element."""
-    values = node.get("attributes", [])
-    attributes = dict(zip(values[::2], values[1::2]))
-    style = _STYLE_FAMILY_RE.search(attributes.get("style", ""))
-    if style:
-        declared = _IMPORTANT_RE.sub("", style.group(1)).strip()
-    else:
-        declared = attributes.get("font-family", declared)
+def _text_nodes(node: dict[str, Any]) -> Iterator[tuple[int, int]]:
+    """Yield (text node, parent node) IDs below an element."""
     for child in node.get("children", []):
         if child["nodeType"] == 3:
             if child["nodeValue"].strip():
-                yield child["nodeId"], node["nodeId"], declared
+                yield child["nodeId"], node["nodeId"]
         elif child["nodeType"] == 1 and child["localName"] not in _NON_RENDERED:
-            yield from _text_nodes(child, declared)
+            yield from _text_nodes(child)
 
 
 def _document(session: "CDPSession") -> dict[str, Any]:
@@ -109,29 +124,18 @@ def _find_svg(node: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _requested_family(
-    page: "Page",
-    session: "CDPSession",
-    parent_id: int,
-    declared: str | None,
-    default: str,
-) -> tuple[str, bool] | None:
-    """Return the family a text node asks for, or None if it asks for none."""
-    # Chromium drops an invalid declaration, such as an unquoted name ending in
-    # a number, so the computed style no longer names what the document asked for.
-    if declared is not None and not page.evaluate(
-        "value => CSS.supports('font-family', value)", declared
-    ):
-        return _first_family(declared)
-    style = session.send("CSS.getComputedStyleForNode", {"nodeId": parent_id})
+def _requested_family(session: "CDPSession", node_id: int) -> tuple[str, bool] | None:
+    """Return the family an element asks for, or None if it asks for none."""
+    style = session.send("CSS.getComputedStyleForNode", {"nodeId": node_id})
     computed = next(
         item["value"]
         for item in style["computedStyle"]
         if item["name"] == "font-family"
     )
-    if declared is None and computed == default:
+    family, quoted = _first_family(computed)
+    if family in ("", _UNSET):
         return None
-    return _first_family(computed)
+    return family, quoted
 
 
 def check_fonts(page: "Page") -> list[Diagnostic]:
@@ -146,16 +150,19 @@ def check_fonts(page: "Page") -> list[Diagnostic]:
         family.strip("'\"").casefold()
         for family in page.evaluate("Array.from(document.fonts, f => f.family)")
     }
-    default = page.evaluate("getComputedStyle(document.body).fontFamily")
-
-    found: dict[tuple[str, str], Diagnostic] = {}
-    for node_id, parent_id, declared in _text_nodes(svg):
+    painted = []
+    for node_id, parent_id in _text_nodes(svg):
         fonts = session.send("CSS.getPlatformFontsForNode", {"nodeId": node_id})
         # Faces loaded from @font-face are taken to be the intended ones.
         system = [font for font in fonts["fonts"] if not font["isCustomFont"]]
-        if not system:
-            continue
-        requested = _requested_family(page, session, parent_id, declared, default)
+        if system:
+            painted.append((parent_id, system))
+    # Changes the styles, so only after every painted face has been read.
+    page.evaluate(_PREPARE_SCRIPT, _UNSET)
+
+    found: dict[tuple[str, str], Diagnostic] = {}
+    for parent_id, system in painted:
+        requested = _requested_family(session, parent_id)
         if requested is None:
             continue
         family, quoted = requested

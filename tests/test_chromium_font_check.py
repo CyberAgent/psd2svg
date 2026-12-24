@@ -67,6 +67,12 @@ def _requested(body: str) -> set[str]:
         '<use href="#t"/>',
         '<text y="40" font-family="sans-serif">Hg</text>',
         '<text y="40">Hg</text>',
+        # Invalid names that a valid declaration overrides.
+        '<text y="40" font-family="NoSuchFace 3" style="font: 32px sans-serif">'
+        "Hg</text>",
+        '<text y="40" style="font-family: NoSuchFace 3; font-family: Probe">Hg</text>',
+        "<style>text { font-family: Probe; }</style>"
+        '<text y="40" font-family="NoSuchFace 3">Hg</text>',
         '<text y="40" display="none" font-family="NoSuchFace">Hg</text>',
     ],
 )
@@ -85,6 +91,14 @@ def test_no_fallback_reported(body: str) -> None:
         ('<text y="40" font-family="Probe Sans 3">Hg</text>', "Probe Sans 3"),
         ('<g font-family="NoSuchFace"><text y="40">Hg</text></g>', "NoSuchFace"),
         (
+            '<style>* { font-family: NoSuchFace; }</style><text y="40">Hg</text>',
+            "NoSuchFace",
+        ),
+        (
+            '<text y="40" style="font-family: Probe Sans 3 !important">Hg</text>',
+            "Probe Sans 3",
+        ),
+        (
             '<foreignObject width="200" height="100">'
             '<div xmlns="http://www.w3.org/1999/xhtml" '
             'style="font-family: NoSuchFace">Hg</div></foreignObject>',
@@ -97,7 +111,16 @@ def test_no_fallback_reported(body: str) -> None:
             "NoSuchFace",
         ),
     ],
-    ids=["missing", "partial", "invalid-name", "inherited", "foreign", "deep"],
+    ids=[
+        "missing",
+        "partial",
+        "invalid-name",
+        "inherited",
+        "stylesheet",
+        "invalid-important",
+        "foreign",
+        "deep",
+    ],
 )
 def test_fallback_reported(body: str, expected: str) -> None:
     assert _requested(body) == {expected}
