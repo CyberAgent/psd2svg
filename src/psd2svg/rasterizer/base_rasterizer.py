@@ -9,6 +9,7 @@ from typing import Union, cast
 
 from PIL import Image
 
+from psd2svg.diagnostics import Diagnostic
 from psd2svg.resource_limits import ResourceLimits
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,12 @@ class BaseRasterizer(ABC):
 
     dpi: int
     max_output_pixels: int
+    _diagnostics: list[Diagnostic]
+
+    @property
+    def diagnostics(self) -> list[Diagnostic]:
+        """Findings of the last rasterization; empty unless the backend reports."""
+        return list(getattr(self, "_diagnostics", []))
 
     def from_string(self, svg_content: Union[str, bytes]) -> Image.Image:
         """Rasterize SVG content from a string or bytes to a PIL Image.

@@ -956,6 +956,9 @@ default, so the output is unchanged.
    * - ``font-embed-failed``
      - warning
      - A font file could not be embedded (``font``).
+   * - ``font-fallback``
+     - warning
+     - ``PlaywrightRasterizer(check_fonts=True)`` painted text with a face other than the requested one (``font``, ``actual``, ``renderer``). It describes past renders, not the saved SVG, and has no layer. Not detected: fallback to another ``@font-face`` font, or text requesting a generic family. A local font requested by a full or localized name can be reported though it was used.
 
 Browser Compatibility
 ---------------------
