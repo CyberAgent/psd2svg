@@ -293,7 +293,7 @@ When ``enable_text=True`` (default), text layers are converted to native SVG ``<
 * Horizontal and vertical writing modes
 * Text alignment (left, center, right, justify)
 * Text decoration (underline, strikethrough)
-* Text transformation (all-caps, small-caps)
+* Text transformation (all-caps, small-caps); these need a browser renderer, as resvg ignores them (`#591 <https://github.com/CyberAgent/psd2svg/issues/591>`_)
 * Superscript and subscript with accurate positioning
 * Baseline shift for custom vertical positioning
 * Character alignment (mojisoroe) of mixed-size runs, by em box top, centre
