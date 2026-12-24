@@ -9,7 +9,7 @@ Development Setup
 Prerequisites
 ~~~~~~~~~~~~~
 
-* Python 3.11 or later
+* Python 3.11 or later within the Python 3.x series
 * `uv <https://github.com/astral-sh/uv>`_ package manager
 * Git
 
