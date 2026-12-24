@@ -73,6 +73,9 @@ def _requested(body: str) -> set[str]:
         '<text y="40" style="font-family: NoSuchFace 3; font-family: Probe">Hg</text>',
         "<style>text { font-family: Probe; }</style>"
         '<text y="40" font-family="NoSuchFace 3">Hg</text>',
+        # The rule matches the attribute as written and overrides it.
+        '<style>text[font-family="NoSuchFace 3"] { font-family: sans-serif; }</style>'
+        '<text y="40" font-family="NoSuchFace 3">Hg</text>',
         '<text y="40" display="none" font-family="NoSuchFace">Hg</text>',
     ],
 )
@@ -98,6 +101,9 @@ def test_no_fallback_reported(body: str) -> None:
             '<text y="40" style="font-family: Probe Sans 3 !important">Hg</text>',
             "Probe Sans 3",
         ),
+        ('<text y="40" style=\'font-family: "No;Such"\'>Hg</text>', "No;Such"),
+        ('<text y="40" style=\'font-family: "No!Such"\'>Hg</text>', "No!Such"),
+        ('<text y="40" style=\'font-family: "No\\"Such"\'>Hg</text>', 'No"Such'),
         (
             '<foreignObject width="200" height="100">'
             '<div xmlns="http://www.w3.org/1999/xhtml" '
@@ -118,6 +124,9 @@ def test_no_fallback_reported(body: str) -> None:
         "inherited",
         "stylesheet",
         "invalid-important",
+        "semicolon",
+        "exclamation",
+        "escape",
         "foreign",
         "deep",
     ],

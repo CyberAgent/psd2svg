@@ -43,30 +43,63 @@ _NON_RENDERED = frozenset({"desc", "metadata", "script", "style", "title"})
 # A family no document requests, inherited by text that requests none.
 _UNSET = "psd2svg-unset"
 
+# A CSS escape: up to six hex digits and one optional space, or any character.
+_ESCAPE_RE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})\s?|(.))", re.DOTALL)
+
 # Chromium drops an invalid declaration, such as an unquoted name ending in a
-# number, so computed style no longer names it. Quoting it in place lets the
-# cascade decide whether it is the requested family.
-_PREPARE_SCRIPT = """unset => {
+# number, so computed style no longer names it. Restoring it quoted lets the
+# cascade decide whether it is the requested family. A presentation attribute is
+# restored as a rule rather than rewritten, which would change what attribute
+# selectors match; the rule ranks where the attribute does.
+_PREPARE_SCRIPT = r"""unset => {
+    const string = String.raw`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`;
+    const declaration = new RegExp(`(?:${string}|[^;"'])+`, 'g');
+    const first = new RegExp(`^\\s*(${string}|[^,]*)`);
     const repair = value => {
         if (CSS.supports('font-family', value)) return value;
-        const first = value.split(',')[0].trim();
-        if (first && CSS.supports('font-family', first)) return first;
-        return JSON.stringify(first.replace(/^['"]|['"]$/g, ''));
+        const name = value.match(first)[1].trim();
+        if (name && CSS.supports('font-family', name)) return name;
+        return JSON.stringify(name.replace(/^['"]|['"]$/g, ''));
     };
-    for (const element of document.querySelectorAll('svg, svg *')) {
+    const rules = [];
+    document.querySelectorAll('svg, svg *').forEach((element, index) => {
         const attribute = element.getAttribute('font-family');
-        if (attribute !== null) {
-            element.setAttribute('font-family', repair(attribute));
+        if (element.namespaceURI === 'http://www.w3.org/2000/svg'
+                && attribute !== null
+                && !CSS.supports('font-family', attribute)) {
+            element.setAttribute('data-psd2svg-repair', index);
+            rules.push(`:where([data-psd2svg-repair="${index}"])`
+                + `{font-family:${repair(attribute)}}`);
         }
         const style = element.getAttribute('style');
         if (style !== null) {
-            element.setAttribute('style', style.replace(
-                /((?:^|;)\\s*font-family\\s*:\\s*)([^;!]+)/gi,
-                (match, name, value) => name + repair(value.trim())));
+            element.setAttribute('style', style.replace(declaration, part => {
+                const match = part.match(
+                    /^(\s*font-family\s*:\s*)([\s\S]*?)(\s*!\s*important)?\s*$/i);
+                return match
+                    ? match[1] + repair(match[2].trim()) + (match[3] || '')
+                    : part;
+            }));
         }
-    }
+    });
+    const sheet = document.createElement('style');
+    sheet.textContent = rules.join('');
+    document.head.prepend(sheet);
     document.body.style.setProperty('font-family', unset, 'important');
 }"""
+
+
+def _unescape(value: str) -> str:
+    """Decode the CSS escapes of a serialized name."""
+
+    def decode(match: re.Match[str]) -> str:
+        digits, character = match.groups()
+        if digits is None:
+            return character
+        codepoint = int(digits, 16)
+        return chr(codepoint) if 0 < codepoint <= 0x10FFFF else "\ufffd"
+
+    return _ESCAPE_RE.sub(decode, value)
 
 
 def _first_family(value: str) -> tuple[str, bool]:
@@ -75,8 +108,8 @@ def _first_family(value: str) -> tuple[str, bool]:
     assert match is not None
     double, single, bare = match.groups()
     if bare is not None:
-        return bare.strip(), False
-    return double if double is not None else single, True
+        return _unescape(bare.strip()), False
+    return _unescape(double if double is not None else single), True
 
 
 def _text_nodes(node: dict[str, Any]) -> Iterator[tuple[int, int]]:
