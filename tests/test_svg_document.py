@@ -7,14 +7,20 @@ This module tests various SVGDocument methods including:
 - Rasterization with different backends
 """
 
+import base64
+import io
 import logging
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fontTools.fontBuilder import FontBuilder
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables._g_l_y_f import Glyph
 from PIL import Image, ImageChops
 from psd_tools import PSDImage
 
@@ -244,6 +250,92 @@ class TestFontFaceCollision:
         assert len(rules) == 2
         assert "font-weight: 250;" in rules[0]
         assert "font-weight: 300;" in rules[1]
+
+
+class TestSubsetUppercaseGlyphs:
+    """All-caps and small-caps paint glyphs that the text does not spell out."""
+
+    @staticmethod
+    def _build_font(path: Path, characters: str) -> None:
+        names = [".notdef", *(f"g{ord(char)}" for char in characters)]
+        builder = FontBuilder(1000, isTTF=True)
+        builder.setupGlyphOrder(names)
+        builder.setupCharacterMap({ord(char): f"g{ord(char)}" for char in characters})
+        builder.setupGlyf({name: Glyph() for name in names})
+        builder.setupHorizontalMetrics({name: (600, 0) for name in names})
+        builder.setupHorizontalHeader(ascent=800, descent=-200)
+        builder.setupNameTable({"familyName": "Probe", "styleName": "Regular"})
+        builder.setupOS2()
+        builder.setupPost()
+        builder.save(path)
+
+    @staticmethod
+    def _embed(path: Path, body: str) -> tuple[list[set[int]], set[int]]:
+        """Embed every font in body as path.
+
+        Returns the charsets used for matching and the subset's codepoints.
+        """
+        requested: list[set[int]] = []
+
+        def resolve(name: str, charset_codepoints: set[int]) -> FontInfo:
+            requested.append(charset_codepoints)
+            return FontInfo(
+                postscript_name=name,
+                file=str(path),
+                family="Probe",
+                style="Regular",
+                weight=80.0,
+                charset=charset_codepoints,
+            )
+
+        document = SVGDocument(
+            svg=svg_utils.fromstring(
+                f'<svg xmlns="http://www.w3.org/2000/svg">{body}</svg>'
+            ),
+            images={},
+        )
+        with patch.object(FontInfo, "resolve", side_effect=resolve):
+            output = document.tostring(embed_fonts=True, font_format="ttf")
+
+        match = re.search(r"base64,([A-Za-z0-9+/=]+)", output)
+        assert match is not None
+        font = TTFont(io.BytesIO(base64.b64decode(match.group(1))))
+        return requested, set(font.getBestCmap())
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            '<text><tspan font-family="Probe-Regular" '
+            'style="text-transform: uppercase">aß</tspan></text>',
+            '<text><tspan font-family="Probe-Regular" '
+            'font-variant="small-caps">aß</tspan></text>',
+            '<foreignObject><p xmlns="http://www.w3.org/1999/xhtml">'
+            "<span style=\"font-family: 'Probe-Regular'; "
+            'text-transform: uppercase">aß</span></p></foreignObject>',
+        ],
+    )
+    def test_subset_covers_uppercase_forms(self, tmp_path: Path, body: str) -> None:
+        """The subset holds the uppercase forms; font matching does not see them."""
+        path = tmp_path / "probe.ttf"
+        self._build_font(path, "aßASz")
+
+        requested, subset = self._embed(path, body)
+
+        assert requested == [{ord("a"), ord("ß")}]
+        assert subset == {ord(char) for char in "aßAS"}
+
+    def test_names_sharing_a_face_merge_uppercase_forms(self, tmp_path: Path) -> None:
+        """Two names for one face share a subset that serves both."""
+        path = tmp_path / "probe.ttf"
+        self._build_font(path, "abABz")
+
+        requested, subset = self._embed(
+            path,
+            '<text font-family="Probe-A">a</text><text font-family="Probe-B">b</text>',
+        )
+
+        assert requested == [{ord("a")}, {ord("b")}]
+        assert subset == {ord(char) for char in "abAB"}
 
 
 class TestSVGDocumentImageHandling:

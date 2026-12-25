@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opt-in font fallback check in Chromium** (#589)
   - `PlaywrightRasterizer(check_fonts=True)` reports `font-fallback` diagnostics.
 
+### Fixed
+
+- **Subset fonts keep the uppercase glyphs for all-caps and small-caps text** (#PR)
+  - Chromium painted those letters with a fallback font.
+
 ## [0.16.0] - 2026-12-23
 
 ### Added

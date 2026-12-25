@@ -748,7 +748,7 @@ class SVGDocument:
 
     def _extract_font_elements_and_charset(
         self, svg: ET.Element, font_name: str
-    ) -> tuple[list[ET.Element], set[int]]:
+    ) -> tuple[list[ET.Element], set[int], set[int]]:
         """Extract elements using a font and their charset codepoints.
 
         Args:
@@ -756,21 +756,24 @@ class SVGDocument:
             font_name: Font family or PostScript name to search for.
 
         Returns:
-            Tuple of (matching_elements, charset_codepoints).
-            Returns ([], set()) if no elements found.
-            Returns (elements, set()) if elements found but no characters extracted.
+            Tuple of (matching_elements, charset_codepoints, subset_codepoints).
+            charset_codepoints covers the text as written and selects the font.
+            subset_codepoints also covers the uppercase forms that all-caps and
+            small-caps paint.
         """
         # Step 1: Find elements using this font
         matching_elements = svg_utils.find_elements_with_font_family(svg, font_name)
         if not matching_elements:
-            return [], set()
+            return [], set(), set()
 
         # Step 2: Extract characters from these elements
         chars_for_font: set[str] = set()
+        uppercase_chars: set[str] = set()
         for element in matching_elements:
             text_content = svg_utils.extract_text_characters(element)
             if text_content:
                 chars_for_font.update(text_content)
+                uppercase_chars.update(text_content.upper())
 
         # Step 3: Convert to codepoints
         charset_codepoints = font_utils.create_charset_codepoints(chars_for_font)
@@ -780,7 +783,10 @@ class SVGDocument:
                 f"({len(charset_codepoints)} codepoints) for font '{font_name}'"
             )
 
-        return matching_elements, charset_codepoints
+        subset_codepoints = charset_codepoints | font_utils.create_charset_codepoints(
+            uppercase_chars
+        )
+        return matching_elements, charset_codepoints, subset_codepoints
 
     @staticmethod
     def _update_element_font_attributes(
@@ -927,7 +933,7 @@ class SVGDocument:
 
         for ps_name in postscript_names:
             # Step 1: Extract elements and charset for this PostScript name
-            matching_elements, charset_codepoints = (
+            matching_elements, charset_codepoints, subset_codepoints = (
                 self._extract_font_elements_and_charset(svg, ps_name)
             )
             if not matching_elements:
@@ -996,17 +1002,15 @@ class SVGDocument:
                 resolved_font.named_instance,
             )
             if face_key not in resolved_fonts_map:
-                # Store font with charset (may already be populated from find())
-                if not resolved_font.charset and charset_codepoints:
-                    resolved_font = dataclasses.replace(
-                        resolved_font, charset=charset_codepoints
-                    )
-                resolved_fonts_map[face_key] = resolved_font
+                # A copy, so that merging below leaves the matching set alone
+                resolved_fonts_map[face_key] = dataclasses.replace(
+                    resolved_font, charset=set(subset_codepoints) or None
+                )
             else:
                 # Merge codepoints if same file already tracked
                 existing_font = resolved_fonts_map[face_key]
-                if existing_font.charset and charset_codepoints:
-                    existing_font.charset.update(charset_codepoints)
+                if existing_font.charset:
+                    existing_font.charset.update(subset_codepoints)
 
         logger.debug(f"Total fonts resolved: {len(resolved_fonts_map)}")
         return resolved_fonts_map
