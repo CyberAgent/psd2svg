@@ -399,6 +399,19 @@ class TestSubsetUppercaseGlyphs:
 
         assert set(subset.getBestCmap()) == {ord(c) for c in "eE\u0301\u00e9\u00c9"}
 
+    def test_names_sharing_a_face_compose_together(self, tmp_path: Path) -> None:
+        """A base and a mark under two names for one face still compose."""
+        path = tmp_path / "probe.ttf"
+        self._build_font(path, "eE\u0301\u00e9\u00c9z")
+
+        _, subset = self._embed(
+            path,
+            '<text font-family="Probe-A">e'
+            '<tspan font-family="Probe-B">\u0301</tspan></text>',
+        )
+
+        assert set(subset.getBestCmap()) == {ord(c) for c in "eE\u0301\u00e9\u00c9"}
+
     def test_names_sharing_a_face_merge_uppercase_forms(self, tmp_path: Path) -> None:
         """Two names for one face share a subset that serves both."""
         path = tmp_path / "probe.ttf"

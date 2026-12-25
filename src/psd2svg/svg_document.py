@@ -758,7 +758,7 @@ class SVGDocument:
         Returns:
             Tuple of (matching_elements, charset_codepoints, subset_codepoints).
             charset_codepoints covers the base characters and selects the font.
-            subset_codepoints covers everything the renderer may paint.
+            subset_codepoints covers everything the text paints, before shaping.
         """
         # Step 1: Find elements using this font
         matching_elements = svg_utils.find_elements_with_font_family(svg, font_name)
@@ -783,7 +783,7 @@ class SVGDocument:
             )
 
         subset_codepoints = charset_codepoints | font_utils.create_charset_codepoints(
-            svg_utils.add_shaped_forms(subset_chars)
+            subset_chars
         )
         return matching_elements, charset_codepoints, subset_codepoints
 
@@ -1010,6 +1010,12 @@ class SVGDocument:
                 existing_font = resolved_fonts_map[face_key]
                 if existing_font.charset:
                     existing_font.charset.update(subset_codepoints)
+
+        # Only now does each face have all its characters, from every name.
+        for font in resolved_fonts_map.values():
+            if font.charset:
+                shaped = svg_utils.add_shaped_forms({chr(c) for c in font.charset})
+                font.charset.update(map(ord, shaped))
 
         logger.debug(f"Total fonts resolved: {len(resolved_fonts_map)}")
         return resolved_fonts_map
