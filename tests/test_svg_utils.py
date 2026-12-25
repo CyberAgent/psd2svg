@@ -2404,6 +2404,28 @@ def test_replace_font_family_in_style_declarations(style: str, expected: str) ->
     assert element.get("style") == expected
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("var(--face)", "var(--face)"),
+        ("ArialMT, var(--a, Times), serif", "'Arial', var(--a, Times), serif"),
+        ("env(face), ArialMT", "env(face), 'Arial'"),
+    ],
+)
+def test_replace_font_family_keeps_css_functions(value: str, expected: str) -> None:
+    element = ET.Element("text", {"style": f"font-family: {value}"})
+
+    svg_utils.replace_font_family(element, "ArialMT", "Arial")
+
+    assert element.get("style") == f"font-family: {expected}"
+
+
+def test_parse_font_family_list_skips_css_functions() -> None:
+    value = "var(--a, Times), ArialMT"
+
+    assert svg_utils.parse_font_family_list(value) == ["ArialMT"]
+
+
 def test_set_style_after_an_apostrophe() -> None:
     element = ET.Element("text", {"style": "font-family: Bob's; font-size: 12px"})
 

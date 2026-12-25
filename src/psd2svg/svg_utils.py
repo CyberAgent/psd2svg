@@ -102,7 +102,10 @@ def _has_error(text: str) -> bool:
 
 
 def _split_font_family_list(value: str) -> list[tuple[str, str]]:
-    """Split a CSS font-family list into (source text, family name) pairs."""
+    """Split a CSS font-family list into (source text, family name) pairs.
+
+    The name is empty for an item holding a function such as var().
+    """
     if _has_error(value):
         # Take the names literally.
         items = (item.strip() for item in value.split(","))
@@ -110,6 +113,9 @@ def _split_font_family_list(value: str) -> list[tuple[str, str]]:
         return [(name, name) for name in names if name]
     pairs = []
     for part in _split_css(value, ","):
+        if any(token.type == "function" for token, _ in part):
+            pairs.append(("".join(source for _, source in part), ""))
+            continue
         if len(part) == 1 and part[0][0].type == "string":
             token, source = part[0]
             name = token.value
@@ -139,7 +145,7 @@ def _is_quoted(source: str) -> bool:
 
 def parse_font_family_list(value: str) -> list[str]:
     """Split a CSS font-family list into family names."""
-    return [name for _, name in _split_font_family_list(value)]
+    return [name for _, name in _split_font_family_list(value) if name]
 
 
 def _font_family_declaration(declaration: str) -> tuple[str, bool] | None:
@@ -186,7 +192,7 @@ def _replace_in_font_family_list(value: str, old: str, new: str) -> str:
     for source, name in _split_font_family_list(value):
         if name == old and new != old:
             items.append(quote_font_family(new))
-        elif _is_quoted(source):
+        elif not name or _is_quoted(source):
             items.append(source)
         else:
             items.append(format_font_family_list([name]))
