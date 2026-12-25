@@ -7,6 +7,7 @@ import sys
 import unicodedata
 import xml.etree.ElementTree as ET
 from bisect import bisect_right
+from collections.abc import Iterator
 from re import Pattern
 from typing import Any, Optional, Sequence, SupportsFloat
 
@@ -21,8 +22,9 @@ ILLEGAL_XML_RE: Pattern[str] = re.compile(
 
 DEFAULT_NUMBER_DIGITS = 2
 
-# Elements outside the XHTML namespace whose text is painted.
-_TEXT_CONTENT_TAGS = frozenset({"text", "tspan", "textPath", "a", "p", "span"})
+# Elements that paint text inside <text>, and XHTML subtrees that paint none.
+_TEXT_CHILD_TAGS = frozenset({"tspan", "textPath", "a"})
+_UNRENDERED_XHTML_TAGS = frozenset({"head", "script", "style", "template", "title"})
 
 
 def safe_utf8(text: str) -> str:
@@ -2145,6 +2147,36 @@ def _element_uses_font_family(
     return False
 
 
+def _iter_painting_elements(
+    element: ET.Element, context: str = "svg"
+) -> Iterator[ET.Element]:
+    """Yield the elements in a tree that can paint text.
+
+    Args:
+        element: Root of the tree.
+        context: Where the element is: "svg", "text" (inside <text>) or "xhtml"
+            (inside <foreignObject>).
+    """
+    if not isinstance(element.tag, str):
+        return
+    tag = element.tag.split("}")[-1]
+    if context == "xhtml":
+        if tag in _UNRENDERED_XHTML_TAGS:
+            return
+        yield element
+    elif context == "text":
+        if tag not in _TEXT_CHILD_TAGS:
+            return
+        yield element
+    elif tag == "text":
+        context = "text"
+        yield element
+    elif tag == "foreignObject":
+        context = "xhtml"
+    for child in element:
+        yield from _iter_painting_elements(child, context)
+
+
 def find_painting_elements(svg: ET.Element, font_family: str) -> list[ET.Element]:
     """Find the elements whose text is painted with a font.
 
@@ -2159,20 +2191,12 @@ def find_painting_elements(svg: ET.Element, font_family: str) -> list[ET.Element
         Elements that can paint text and whose effective font is font_family.
     """
     parent_map = {c: p for p in svg.iter() for c in p}
-    elements: list[ET.Element] = []
-    for element in svg.iter():
-        if not isinstance(element.tag, str):
-            continue
-        tag = element.tag.split("}")[-1]
-        paints = tag in _TEXT_CONTENT_TAGS or (
-            element.tag.startswith(f"{{{XHTML_NAMESPACE}}}")
-            and tag not in ("script", "style")
-        )
-        if paints and _element_uses_font_family(
-            element, parent_map, font_family.lower()
-        ):
-            elements.append(element)
-    return elements
+    target = font_family.lower()
+    return [
+        element
+        for element in _iter_painting_elements(svg)
+        if _element_uses_font_family(element, parent_map, target)
+    ]
 
 
 def _painted_strings(element: ET.Element) -> list[str]:

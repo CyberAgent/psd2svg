@@ -461,6 +461,15 @@ class TestSubsetUppercaseGlyphs:
                 "ab",
             ),
             ('<text font-family="F">a<a font-family="Other">x</a>b</text>', "ab"),
+            ('<g font-family="F"><a>x</a><text>ab</text></g>', "ab"),
+            (
+                '<g font-family="F"><foreignObject>'
+                '<html xmlns="http://www.w3.org/1999/xhtml">'
+                "<head><title>x</title></head>"
+                "<body>a<template><p>x</p></template>b</body>"
+                "</html></foreignObject></g>",
+                "ab",
+            ),
         ],
     )
     def test_collects_the_text_a_font_paints(
