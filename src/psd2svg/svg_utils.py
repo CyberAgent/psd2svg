@@ -56,13 +56,22 @@ _UNQUOTED_FONT_FAMILIES = GENERIC_FONT_FAMILIES | {
     "unset",
 }
 
-_IMPORTANT_RE: Pattern[str] = re.compile(r"\s*!\s*important\s*$", re.IGNORECASE)
+# Strings and escapes are consumed whole, so what they hold is never a priority.
+_PRIORITY_RE: Pattern[str] = re.compile(
+    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\\.|(?P<priority>!\s*important\s*$)""",
+    re.IGNORECASE | re.DOTALL,
+)
 
 # A CSS escape: up to six hex digits and one optional space, or any character.
 _CSS_ESCAPE_RE: Pattern[str] = re.compile(r"\\(?:([0-9a-fA-F]{1,6})\s?|(.))", re.DOTALL)
 
+# Whitespace between unquoted identifiers, which reads as one space.
+_IDENTIFIER_GAP_RE: Pattern[str] = re.compile(
+    r"(?P<escape>\\(?:[0-9a-fA-F]{1,6}\s?|.))|\s+", re.DOTALL
+)
+
 _FONT_FAMILY_ITEM_RE: Pattern[str] = re.compile(
-    r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,"']|["'])+"""
+    r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\\.|[^,"'\\]|["'\\])+""", re.DOTALL
 )
 
 
@@ -79,13 +88,23 @@ def unescape_css(value: str) -> str:
     return _CSS_ESCAPE_RE.sub(decode, value)
 
 
+def _split_priority(value: str) -> tuple[str, bool]:
+    """Split a declaration value into the value proper and its !important flag."""
+    for match in _PRIORITY_RE.finditer(value):
+        if match["priority"]:
+            return value[: match.start()], True
+    return value, False
+
+
 def _split_font_family_list(value: str) -> list[tuple[str, str]]:
     """Split a CSS font-family list into (token as written, family name) pairs."""
     pairs = []
-    for item in _FONT_FAMILY_ITEM_RE.findall(_IMPORTANT_RE.sub("", value)):
-        token = name = item.strip()
+    for item in _FONT_FAMILY_ITEM_RE.findall(_split_priority(value)[0]):
+        token = item.strip()
         if _is_quoted(token):
             name = token[1:-1]
+        else:
+            name = _IDENTIFIER_GAP_RE.sub(lambda m: m["escape"] or " ", token)
         name = unescape_css(name)
         if name:
             pairs.append((token, name))
@@ -118,13 +137,13 @@ def _replace_in_font_family_list(value: str, old: str, new: str) -> str:
     items = []
     for token, name in _split_font_family_list(value):
         if name == old and new != old:
-            items.append(format_font_family_list([new]))
+            items.append(quote_font_family(new))
         elif _is_quoted(token):
             items.append(token)
         else:
             items.append(format_font_family_list([name]))
-    priority = _IMPORTANT_RE.search(value)
-    return ", ".join(items) + (" !important" if priority else "")
+    important = _split_priority(value)[1]
+    return ", ".join(items) + (" !important" if important else "")
 
 
 def format_font_family_list(families: Sequence[str]) -> str:

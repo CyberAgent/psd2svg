@@ -2321,6 +2321,28 @@ def test_font_family_list_round_trip(families: list[str], expected: str) -> None
     assert svg_utils.parse_font_family_list(value) == families
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (r"Probe\ \!important", ["Probe !important"]),
+        ("'a !important'", ["a !important"]),
+        (r"Probe\,Font, serif", ["Probe,Font", "serif"]),
+        ("Probe  \t Font", ["Probe Font"]),
+        ("'Probe  Font'", ["Probe  Font"]),
+    ],
+)
+def test_parse_font_family_list(value: str, expected: list[str]) -> None:
+    assert svg_utils.parse_font_family_list(value) == expected
+
+
+def test_replace_font_family_quotes_a_keyword_family_name() -> None:
+    element = ET.Element("text", {"font-family": "SerifPS, serif"})
+
+    svg_utils.replace_font_family(element, "SerifPS", "serif")
+
+    assert element.get("font-family") == "'serif', serif"
+
+
 def test_parse_font_family_list_decodes_escapes() -> None:
     value = r"'\41 rial', Times\ New !important"
 
