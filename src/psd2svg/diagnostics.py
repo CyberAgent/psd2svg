@@ -1,9 +1,10 @@
 """Structured records of conversions that differ from the PSD."""
 
+import contextlib
 import enum
 import logging
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -12,6 +13,9 @@ logger = logging.getLogger(__name__)
 DetailValue = str | float | int
 
 DIAGNOSTICS_ATTRIBUTE = "data-psd2svg-diagnostics"
+
+MAX_LOG_EXAMPLES = 3
+"""Examples listed in the log line that summarizes repeated warnings."""
 
 
 def _canonical(value: DetailValue) -> tuple[str, object]:
@@ -101,12 +105,56 @@ class Diagnostic:
         )
 
 
+def _line(diagnostic: Diagnostic) -> str:
+    """Log line for a single diagnostic."""
+    where = f" [layer '{diagnostic.layer}']" if diagnostic.layer else ""
+    return f"{diagnostic.code}: {diagnostic.message}{where}"
+
+
+def _example(diagnostic: Diagnostic) -> str:
+    """Short label telling a diagnostic apart from others of the same code."""
+    detail = diagnostic.detail
+    if "font" in detail:
+        target = detail.get("resolved", detail.get("actual"))
+        return f"{detail['font']} -> {target}" if target else str(detail["font"])
+    if diagnostic.layer is None:
+        return diagnostic.message
+    for key in ("adjustment", "effect", "reason", "kind", "warp_style"):
+        if key in detail:
+            return f"'{diagnostic.layer}': {detail[key]}"
+    return f"'{diagnostic.layer}'"
+
+
+def _summary(group: list[Diagnostic]) -> str:
+    """Log line for diagnostics that share a code."""
+    first = group[0]
+    if len(group) == 1:
+        return _line(first)
+    same_message = all(d.message == first.message for d in group)
+    if same_message:
+        examples = [f"'{d.layer}'" for d in group if d.layer]
+    else:
+        examples = [_example(d) for d in group]
+    examples = list(dict.fromkeys(examples))
+    if len(examples) > MAX_LOG_EXAMPLES:
+        examples = examples[:MAX_LOG_EXAMPLES] + ["..."]
+    listed = ", ".join(examples)
+    if not same_message:
+        return (
+            f"{first.code}: {len(group)} occurrences ({listed}); first: {first.message}"
+        )
+    if listed:
+        listed = f": {listed}"
+    return f"{first.code}: {first.message} ({len(group)} occurrences{listed})"
+
+
 class DiagnosticCollector:
     """Ordered collection of diagnostics, deduplicated by case and layer."""
 
     def __init__(self, existing: Iterable[Diagnostic] = ()) -> None:
         """Start with already-recorded diagnostics, which are not logged again."""
         self._items: list[Diagnostic] = []
+        self._grouping = 0
         self._seen: set[tuple[object, ...]] = set()
         for diagnostic in existing:
             if diagnostic._key() not in self._seen:
@@ -120,15 +168,31 @@ class DiagnosticCollector:
             return False
         self._seen.add(key)
         self._items.append(diagnostic)
-        where = f" [layer '{diagnostic.layer}']" if diagnostic.layer else ""
-        logger.log(
-            LOG_LEVELS[diagnostic.severity],
-            "%s: %s%s",
-            diagnostic.code,
-            diagnostic.message,
-            where,
-        )
+        level = LOG_LEVELS[diagnostic.severity]
+        if self._grouping and diagnostic.severity == Severity.WARNING:
+            level = logging.DEBUG
+        logger.log(level, "%s", _line(diagnostic))
         return True
+
+    @contextlib.contextmanager
+    def group_warnings(self) -> Iterator[None]:
+        """Log the warnings added inside the block as one line per code.
+
+        Each occurrence is logged at ``DEBUG``; the summaries are logged on exit,
+        also when the block raises.
+        """
+        start = len(self._items)
+        self._grouping += 1
+        try:
+            yield
+        finally:
+            self._grouping -= 1
+            groups: dict[str, list[Diagnostic]] = {}
+            for diagnostic in self._items[start:]:
+                if diagnostic.severity == Severity.WARNING:
+                    groups.setdefault(diagnostic.code, []).append(diagnostic)
+            for group in groups.values():
+                logger.warning("%s", _summary(group))
 
     @property
     def items(self) -> list[Diagnostic]:

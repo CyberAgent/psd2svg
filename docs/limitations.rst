@@ -509,7 +509,7 @@ in foreignObject mode. Space before/after is the exception: native SVG
 
 Text conversion requires fonts to be installed on the system. The converter uses ``fontconfig`` to resolve font names. If a font is not found:
 
-* One warning is logged per missing font
+* A ``font-missing`` warning is logged
 * Text may fall back to a default system font
 * Results may differ from Photoshop's rendering
 

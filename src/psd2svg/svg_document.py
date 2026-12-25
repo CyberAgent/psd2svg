@@ -230,10 +230,11 @@ class SVGDocument:
         )
 
         # Build with timeout protection
-        if resource_limits.is_timeout_enabled():
-            with_timeout(converter.build, resource_limits.timeout)
-        else:
-            converter.build()
+        with converter.diagnostics.group_warnings():
+            if resource_limits.is_timeout_enabled():
+                with_timeout(converter.build, resource_limits.timeout)
+            else:
+                converter.build()
 
         document = SVGDocument(
             svg=converter.svg,
@@ -371,17 +372,18 @@ class SVGDocument:
             optimize: If True, apply SVG optimizations (consolidate defs, etc.).
                 Default is True.
         """
-        svg = self._prepare_svg_for_output(
-            embed_images=embed_images,
-            embed_fonts=embed_fonts,
-            subset_fonts=subset_fonts,
-            font_format=font_format,
-            image_prefix=image_prefix,
-            image_format=image_format,
-            optimize=optimize,
-            svg_filepath=None,
-        )
-        return svg_utils.tostring(svg, indent=indent)
+        with self._collector.group_warnings():
+            svg = self._prepare_svg_for_output(
+                embed_images=embed_images,
+                embed_fonts=embed_fonts,
+                subset_fonts=subset_fonts,
+                font_format=font_format,
+                image_prefix=image_prefix,
+                image_format=image_format,
+                optimize=optimize,
+                svg_filepath=None,
+            )
+            return svg_utils.tostring(svg, indent=indent)
 
     def save(
         self,
@@ -418,17 +420,18 @@ class SVGDocument:
             optimize: If True, apply SVG optimizations (consolidate defs, etc.).
                 Default is True.
         """
-        svg = self._prepare_svg_for_output(
-            embed_images=embed_images,
-            embed_fonts=embed_fonts,
-            subset_fonts=subset_fonts,
-            font_format=font_format,
-            image_prefix=image_prefix,
-            image_format=image_format,
-            optimize=optimize,
-            svg_filepath=filepath,
-        )
-        svg_utils.write(svg, filepath, indent=indent)
+        with self._collector.group_warnings():
+            svg = self._prepare_svg_for_output(
+                embed_images=embed_images,
+                embed_fonts=embed_fonts,
+                subset_fonts=subset_fonts,
+                font_format=font_format,
+                image_prefix=image_prefix,
+                image_format=image_format,
+                optimize=optimize,
+                svg_filepath=filepath,
+            )
+            svg_utils.write(svg, filepath, indent=indent)
 
     def rasterize(
         self,
@@ -480,23 +483,24 @@ class SVGDocument:
         # Playwright renders SVG in an about:blank page, where file URLs do not
         # load. Resvg instead extracts local font paths for its native loader.
         use_data_uri_for_fonts = isinstance(rasterizer, PlaywrightRasterizer)
-        svg = self._prepare_svg_for_output(
-            embed_images=True,
-            embed_fonts=True,
-            subset_fonts=use_data_uri_for_fonts,
-            font_format="ttf",
-            image_prefix=None,
-            image_format=image_format,
-            optimize=False,  # No optimization needed for rasterization
-            svg_filepath=None,
-            use_data_uri_for_fonts=use_data_uri_for_fonts,
-        )
-        svg_str = svg_utils.tostring(svg, indent="")
-        image = rasterizer.from_string(svg_str)
-        for diagnostic in rasterizer.diagnostics:
-            if self._collector.add(diagnostic):
-                self.diagnostics.append(diagnostic)
-        return image
+        with self._collector.group_warnings():
+            svg = self._prepare_svg_for_output(
+                embed_images=True,
+                embed_fonts=True,
+                subset_fonts=use_data_uri_for_fonts,
+                font_format="ttf",
+                image_prefix=None,
+                image_format=image_format,
+                optimize=False,  # No optimization needed for rasterization
+                svg_filepath=None,
+                use_data_uri_for_fonts=use_data_uri_for_fonts,
+            )
+            svg_str = svg_utils.tostring(svg, indent="")
+            image = rasterizer.from_string(svg_str)
+            for diagnostic in rasterizer.diagnostics:
+                if self._collector.add(diagnostic):
+                    self.diagnostics.append(diagnostic)
+            return image
 
     def export(
         self,
