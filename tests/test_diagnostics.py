@@ -12,6 +12,7 @@ from psd2svg import Diagnostic, Severity, SVGDocument
 from psd2svg.core.converter import Converter
 from psd2svg.core.font_utils import FontInfo
 from psd2svg.diagnostics import CATEGORIES, DiagnosticCollector
+from psd2svg.rasterizer import ResvgRasterizer
 from tests.conftest import get_fixture
 
 NESTED = "clipping/nested-group-with-clip.psd"
@@ -357,3 +358,149 @@ def test_documented_categories_match_known_categories() -> None:
     )
     assert codes
     assert {code.partition("-")[0] for code in codes} == CATEGORIES
+
+
+def _warning(code: str, message: str = "m", **kwargs) -> Diagnostic:  # type: ignore[no-untyped-def]
+    return Diagnostic(code, Severity.WARNING, message, **kwargs)
+
+
+def _logged(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "psd2svg.diagnostics" and r.levelno == level
+    ]
+
+
+@pytest.mark.parametrize(
+    "diagnostics, expected",
+    [
+        (
+            [_warning("a-b", layer="L", layer_path=(0,))],
+            "a-b: m [layer 'L']",
+        ),
+        (
+            [
+                _warning("a-b", layer=name, layer_path=(i,))
+                for i, name in enumerate("wxyz")
+            ],
+            "a-b: m (4 occurrences: 'w', 'x', 'y', ...)",
+        ),
+        (
+            [_warning("a-b", layer="T", layer_path=(i,)) for i in range(2)],
+            "a-b: m (2 occurrences: 'T')",
+        ),
+        (
+            [
+                _warning("a-b", f"m{i}", detail={"font": name})
+                for i, name in enumerate("ABCD")
+            ],
+            "a-b: 4 occurrences (A, B, C, ...); first: m0",
+        ),
+        (
+            [_warning("a-b", detail={"x": i}) for i in range(2)],
+            "a-b: m (2 occurrences)",
+        ),
+        (
+            [
+                _warning("font-x", "m1", detail={"font": "A", "resolved": "C"}),
+                _warning("font-x", "m2", detail={"font": "B"}),
+            ],
+            "font-x: 2 occurrences (A -> C, B); first: m1",
+        ),
+        (
+            [
+                _warning("a-b", "m1", layer="L", layer_path=(0,), detail={"kind": "k"}),
+                _warning("a-b", "m2", layer="M", layer_path=(1,)),
+                _warning("a-b", "m3"),
+            ],
+            "a-b: 3 occurrences ('L': k, 'M', m3); first: m1",
+        ),
+    ],
+)
+def test_group_warnings_logs_one_line_per_code(
+    caplog: pytest.LogCaptureFixture, diagnostics: list[Diagnostic], expected: str
+) -> None:
+    collector = DiagnosticCollector()
+    with caplog.at_level(logging.DEBUG, logger="psd2svg"):
+        with collector.group_warnings():
+            for diagnostic in diagnostics:
+                collector.add(diagnostic)
+
+    assert _logged(caplog, logging.WARNING) == [expected]
+    assert len(_logged(caplog, logging.DEBUG)) == len(diagnostics)
+
+
+def test_group_warnings_logs_summary_when_block_raises(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    collector = DiagnosticCollector()
+    with pytest.raises(RuntimeError), collector.group_warnings():
+        collector.add(_warning("a-b"))
+        collector.add(Diagnostic("c-d", Severity.ERROR, "e"))
+        raise RuntimeError
+
+    assert _logged(caplog, logging.ERROR) == ["c-d: e"]
+    assert _logged(caplog, logging.WARNING) == ["a-b: m"]
+
+
+@pytest.mark.parametrize("stage", ["from_psd", "tostring", "save", "rasterize"])
+def test_stage_groups_warnings(
+    stage: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def report(document_or_converter, *args, **kwargs):  # type: ignore[no-untyped-def]
+        report_method = getattr(document_or_converter, method)
+        for i in range(2):
+            report_method("a-b", "m", severity=Severity.WARNING, x=i)
+        return original(document_or_converter, *args, **kwargs)
+
+    psdimage = PSDImage.open(get_fixture(NESTED))
+    if stage == "from_psd":
+        owner: type = Converter
+        name, method = "build", "report"
+    else:
+        owner = SVGDocument
+        name, method = "_prepare_svg_for_output", "_report"
+        document = SVGDocument.from_psd(psdimage)
+    original = getattr(owner, name)
+    monkeypatch.setattr(owner, name, report)
+
+    if stage == "from_psd":
+        SVGDocument.from_psd(psdimage)
+    elif stage == "tostring":
+        document.tostring()
+    elif stage == "save":
+        document.save(str(tmp_path / "out.svg"))
+    else:
+        document.rasterize()
+
+    assert _logged(caplog, logging.WARNING) == ["a-b: m (2 occurrences)"]
+
+
+def test_group_warnings_summarizes_only_new_warnings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    collector = DiagnosticCollector([_warning("old-one")])
+    with collector.group_warnings():
+        collector.add(_warning("old-one"))
+        collector.add(Diagnostic("a-note", Severity.NOTE, "n"))
+        collector.add(_warning("new-one"))
+
+    assert _logged(caplog, logging.WARNING) == ["new-one: m"]
+
+
+def test_rasterize_groups_rasterizer_diagnostics(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class ReportingRasterizer(ResvgRasterizer):
+        @property
+        def diagnostics(self) -> list[Diagnostic]:
+            return [_warning("a-b", detail={"x": i}) for i in range(2)]
+
+    document = SVGDocument.from_psd(PSDImage.open(get_fixture(NESTED)))
+    document.rasterize(rasterizer=ReportingRasterizer())
+
+    assert _logged(caplog, logging.WARNING) == ["a-b: m (2 occurrences)"]

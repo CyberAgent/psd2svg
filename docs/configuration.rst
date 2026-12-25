@@ -333,7 +333,7 @@ Error Handling
 
 **Logging:**
 
-The library logs through ``logging.getLogger("psd2svg")`` and never configures handlers. Expected limitations and approximations log at ``DEBUG``, notable decisions at ``INFO``, and likely-wrong output at ``WARNING``.
+The library logs through ``logging.getLogger("psd2svg")`` and never configures handlers. Expected limitations and approximations log at ``DEBUG``, notable decisions at ``INFO``, and likely-wrong output at ``WARNING``. Each conversion or output call logs one ``WARNING`` line per code for the diagnostics it newly records; the individual occurrences are at ``DEBUG``.
 
 .. code-block:: python
 
