@@ -2143,11 +2143,12 @@ def _element_uses_font_family(
 
 
 def extract_text_characters(element: ET.Element) -> str:
-    """Extract text characters from an element for font subsetting.
+    """Extract text characters from an element for font matching.
 
-    This function extracts both element.text and element.tail with HTML entity
-    decoding. The tail is included because it's rendered using the element's
-    font-family (not the parent's), which is important for accurate font subsetting.
+    This function extracts ``element.text`` and the ``tail`` of each direct
+    child element, with HTML entity decoding. In XML, a child's tail is text
+    outside that child and is rendered with the parent element's font, whereas
+    ``element.tail`` belongs to ``element``'s parent.
 
     Control characters, format characters, and combining marks (like variation
     selectors) are filtered out as they are not rendered in SVG text elements
@@ -2157,21 +2158,19 @@ def extract_text_characters(element: ET.Element) -> str:
         element: XML element to extract text from (typically text or tspan).
 
     Returns:
-        Text content (text + tail) with HTML entities decoded and non-renderable
-        characters removed.
+        Text content (``element.text`` plus direct children's tails) with HTML
+        entities decoded and non-renderable characters removed.
 
     Note:
-        - Extracts element.text (content before first child element)
-        - ALSO extracts tail (content after element's closing tag)
-        - Does NOT include text from child elements
+        - Extracts ``element.text`` (content before first child element)
+        - Extracts each direct child's ``tail`` (content after child's closing tag)
+        - Does NOT include ``element.tail`` or text inside child elements
         - Decodes HTML/XML entities (e.g., &lt; → <, &#x4E00; → 一)
         - Filters out:
           * Control characters (Cc, Cf): newlines, tabs, format controls
           * Surrogate characters (Cs): invalid in UTF-8
           * Unassigned characters (Cn): not valid Unicode
           * Combining marks (Mn, Mc, Me): variation selectors, diacritics
-        - Tail is included because SVG inherits font-family: the tail is rendered
-          using the element's font, not the parent's font
 
     Example:
         >>> elem = ET.fromstring('<text>Hello &amp; world</text>')
@@ -2179,10 +2178,10 @@ def extract_text_characters(element: ET.Element) -> str:
         'Hello & world'
 
         >>> root = ET.fromstring('<text><tspan>A</tspan>B</text>')
-        >>> tspan = root[0]
-        >>> extract_text_characters(tspan)  # Returns 'AB' (text +
-        ...                                  # tail)
-        'AB'
+        >>> extract_text_characters(root)  # Child tail belongs to parent
+        'B'
+        >>> extract_text_characters(root[0])  # Child gets only its own text
+        'A'
 
         >>> elem = ET.fromstring('<text>Hello\\nWorld</text>')
         >>> extract_text_characters(elem)  # Newline filtered
@@ -2193,11 +2192,8 @@ def extract_text_characters(element: ET.Element) -> str:
         >>> extract_text_characters(elem)  # Variation selector filtered
         '©'
     """
-    result = ""
-    if element.text:
-        result += html.unescape(element.text)
-    if element.tail:
-        result += html.unescape(element.tail)
+    parts = [element.text, *(child.tail for child in element)]
+    result = "".join(html.unescape(part) for part in parts if part)
 
     # Filter out non-renderable characters using Unicode categories
     # These characters have no glyphs and cause incorrect font matching in fontconfig

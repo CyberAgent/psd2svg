@@ -1644,18 +1644,17 @@ class TestExtractTextCharacters:
         result = svg_utils.extract_text_characters(elem)
         assert result == "©®™«»×÷"
 
-    def test_extracts_text_and_tail(self) -> None:
-        """Test that both text and tail are extracted."""
-        root = ET.fromstring("<text><tspan>A</tspan>B</text>")
+    def test_extracts_text_and_child_tails(self) -> None:
+        """Test that parent gets child tail and child gets only its own text."""
+        root = ET.fromstring("<text>0<tspan>A</tspan>B</text>")
         tspan = root[0]
-        result = svg_utils.extract_text_characters(tspan)
-        assert result == "AB"
+        assert svg_utils.extract_text_characters(root) == "0B"
+        assert svg_utils.extract_text_characters(tspan) == "A"
 
     def test_tail_with_control_characters_filtered(self) -> None:
-        """Test that control characters in tail are also filtered."""
-        root = ET.fromstring("<text><tspan>A</tspan>B\nC</text>")
-        tspan = root[0]
-        result = svg_utils.extract_text_characters(tspan)
+        """Test that control characters in child tails are filtered."""
+        root = ET.fromstring("<text>A<tspan>X</tspan>B\nC</text>")
+        result = svg_utils.extract_text_characters(root)
         assert result == "ABC"
         assert "\n" not in result
 
@@ -1687,12 +1686,33 @@ class TestExtractTextCharacters:
         result = svg_utils.extract_text_characters(elem)
         assert result == ""
 
-    def test_only_tail(self) -> None:
-        """Test with element having only tail text."""
+    def test_only_child_tail(self) -> None:
+        """Test with parent having only child tail text and empty child."""
         root = ET.fromstring("<text><tspan/>After</text>")
         tspan = root[0]
-        result = svg_utils.extract_text_characters(tspan)
-        assert result == "After"
+        assert svg_utils.extract_text_characters(root) == "After"
+        assert svg_utils.extract_text_characters(tspan) == ""
+
+    def test_nested_children_tail_ownership(self) -> None:
+        """Test nested children assign each tail to its immediate parent."""
+        root = ET.fromstring(
+            "<text>0<tspan>1<tspan>2</tspan>3</tspan>4<tspan>5</tspan>6</text>"
+        )
+        outer_tspan = root[0]
+        inner_tspan = outer_tspan[0]
+        second_tspan = root[1]
+        assert svg_utils.extract_text_characters(root) == "046"
+        assert svg_utils.extract_text_characters(outer_tspan) == "13"
+        assert svg_utils.extract_text_characters(inner_tspan) == "2"
+        assert svg_utils.extract_text_characters(second_tspan) == "5"
+
+    def test_child_tail_decodes_entities_and_filters_variation_selectors(
+        self,
+    ) -> None:
+        """Test entity decoding and filtering in child tails."""
+        root = ET.fromstring("<text><tspan>A</tspan>&amp;&#x4E00;©\ufe0e</text>")
+        assert svg_utils.extract_text_characters(root) == "&一©"
+        assert svg_utils.extract_text_characters(root[0]) == "A"
 
     def test_real_world_mixed_content(self) -> None:
         """Test real-world scenario with mixed content."""

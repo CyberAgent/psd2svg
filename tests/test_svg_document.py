@@ -1034,6 +1034,44 @@ class TestSVGDocumentEmbedFonts:
         assert "INSTANCE0" in result
         assert "INSTANCE1" in result
 
+    @patch("psd2svg.core.font_utils.FontInfo.resolve")
+    def test_embed_fonts_assigns_child_tail_to_parent_font(
+        self, mock_resolve: MagicMock
+    ) -> None:
+        """Child tail text is matched against the parent element's font (#596)."""
+        requested: dict[str, set[int]] = {}
+
+        def fake_resolve(name: str, charset_codepoints: set[int] | None = None) -> None:
+            requested[name] = set(charset_codepoints or ())
+            return None
+
+        mock_resolve.side_effect = fake_resolve
+
+        svg = svg_utils.fromstring(
+            '<svg><text font-family="FontB">'
+            '<tspan font-family="FontA">Hello</tspan>世界</text></svg>'
+        )
+        SVGDocument(svg=svg, images={}).tostring(embed_fonts=True)
+
+        assert requested == {
+            "FontA": {ord(c) for c in "Hello"},
+            "FontB": {ord(c) for c in "世界"},
+        }
+
+        requested.clear()
+        fo_svg = svg_utils.fromstring(
+            "<svg><foreignObject>"
+            '<p xmlns="http://www.w3.org/1999/xhtml" style="font-family: FontB">'
+            '<span style="font-family: FontA">Hello</span>世界</p>'
+            "</foreignObject></svg>"
+        )
+        SVGDocument(svg=fo_svg, images={}).tostring(embed_fonts=True)
+
+        assert requested == {
+            "FontA": {ord(c) for c in "Hello"},
+            "FontB": {ord(c) for c in "世界"},
+        }
+
     @patch("psd2svg.core.font_utils.encode_font_data_uri")
     @patch("psd2svg.core.font_utils.FontInfo.resolve")
     def test_font_embedding_with_foreignobject_mode(
