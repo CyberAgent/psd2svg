@@ -1644,20 +1644,39 @@ class TestExtractTextCharacters:
         result = svg_utils.extract_text_characters(elem)
         assert result == "©®™«»×÷"
 
-    def test_extracts_text_and_tail(self) -> None:
-        """Test that both text and tail are extracted."""
-        root = ET.fromstring("<text><tspan>A</tspan>B</text>")
-        tspan = root[0]
-        result = svg_utils.extract_text_characters(tspan)
-        assert result == "AB"
+    def test_tail_belongs_to_parent(self) -> None:
+        """A tail is painted with the parent's font, not the element's."""
+        root = ET.fromstring("<text>a<tspan>b</tspan>c</text>")
+
+        assert svg_utils.extract_text_characters(root) == "ac"
+        assert svg_utils.extract_text_characters(root[0]) == "b"
 
     def test_tail_with_control_characters_filtered(self) -> None:
         """Test that control characters in tail are also filtered."""
         root = ET.fromstring("<text><tspan>A</tspan>B\nC</text>")
-        tspan = root[0]
-        result = svg_utils.extract_text_characters(tspan)
-        assert result == "ABC"
-        assert "\n" not in result
+        assert svg_utils.extract_text_characters(root) == "BC"
+
+    @pytest.mark.parametrize("wrapper", ["textPath", "a", "b"])
+    def test_walks_unselectable_wrappers(self, wrapper: str) -> None:
+        """Text in an element that cannot be selected by font is not lost."""
+        root = ET.fromstring(f"<text><{wrapper}>a<tspan>b</tspan>c</{wrapper}>d</text>")
+
+        assert svg_utils.extract_text_characters(root) == "acd"
+        assert svg_utils.extract_subset_characters(root) == set("aAcCdD")
+
+    @pytest.mark.parametrize(
+        "wrapper",
+        [
+            '<a font-family="F">b</a>',
+            '<a style="font-family: F">b</a>',
+            "<title>b</title>",
+        ],
+    )
+    def test_skips_wrappers_it_does_not_paint(self, wrapper: str) -> None:
+        """A wrapper's text is skipped if it has its own font or is not painted."""
+        root = ET.fromstring(f"<text>a{wrapper}c</text>")
+
+        assert svg_utils.extract_text_characters(root) == "ac"
 
     def test_regression_copyright_with_variation_selector(self) -> None:
         """Regression test: copyright sign with variation selector.
@@ -1686,13 +1705,6 @@ class TestExtractTextCharacters:
         elem = ET.Element("text")
         result = svg_utils.extract_text_characters(elem)
         assert result == ""
-
-    def test_only_tail(self) -> None:
-        """Test with element having only tail text."""
-        root = ET.fromstring("<text><tspan/>After</text>")
-        tspan = root[0]
-        result = svg_utils.extract_text_characters(tspan)
-        assert result == "After"
 
     def test_real_world_mixed_content(self) -> None:
         """Test real-world scenario with mixed content."""

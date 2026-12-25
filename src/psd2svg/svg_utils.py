@@ -21,6 +21,10 @@ ILLEGAL_XML_RE: Pattern[str] = re.compile(
 
 DEFAULT_NUMBER_DIGITS = 2
 
+# Elements that can be selected by font, and elements whose text is never painted.
+_FONT_TEXT_TAGS = frozenset({"text", "tspan", "p", "span"})
+_UNPAINTED_TAGS = frozenset({"title", "desc", "style"})
+
 
 def safe_utf8(text: str) -> str:
     """Remove illegal and problematic XML characters from text.
@@ -2073,7 +2077,7 @@ def find_elements_with_font_family(
             tag = tag.split("}", 1)[1]
 
         # Only process text/tspan and XHTML text elements (p, span from foreignObject)
-        if tag not in ("text", "tspan", "p", "span"):
+        if tag not in _FONT_TEXT_TAGS:
             continue
 
         # Check if element uses target font (with or without inheritance)
@@ -2142,12 +2146,29 @@ def _element_uses_font_family(
     return False
 
 
-def extract_text_characters(element: ET.Element) -> str:
-    """Extract text characters from an element for font subsetting.
+def _painted_strings(element: ET.Element) -> list[str]:
+    """Return the strings that are painted with an element's font.
 
-    This function extracts both element.text and element.tail with HTML entity
-    decoding. The tail is included because it's rendered using the element's
-    font-family (not the parent's), which is important for accurate font subsetting.
+    These are the element's own text and its children's tails, not its own tail.
+    A child that :func:`find_elements_with_font_family` cannot return, such as
+    ``<textPath>`` or ``<b>``, is walked into unless it declares a font.
+    """
+    strings = [element.text or ""]
+    for child in element:
+        if isinstance(child.tag, str):
+            tag = child.tag.split("}")[-1]
+            if (
+                tag not in _FONT_TEXT_TAGS | _UNPAINTED_TAGS
+                and "font-family" not in child.attrib
+                and "font-family" not in child.get("style", "")
+            ):
+                strings.extend(_painted_strings(child))
+        strings.append(child.tail or "")
+    return strings
+
+
+def extract_text_characters(element: ET.Element) -> str:
+    """Extract the characters that select an element's font.
 
     Control characters, format characters, and combining marks (like variation
     selectors) are filtered out as they are not rendered in SVG text elements
@@ -2157,21 +2178,19 @@ def extract_text_characters(element: ET.Element) -> str:
         element: XML element to extract text from (typically text or tspan).
 
     Returns:
-        Text content (text + tail) with HTML entities decoded and non-renderable
-        characters removed.
+        Text painted with the element's font, with HTML entities decoded and
+        non-renderable characters removed.
 
     Note:
-        - Extracts element.text (content before first child element)
-        - ALSO extracts tail (content after element's closing tag)
-        - Does NOT include text from child elements
+        - Includes element.text and the tails of child elements
+        - Excludes element.tail, which is painted with the parent's font
+        - Excludes the text of child text, tspan, p and span elements
         - Decodes HTML/XML entities (e.g., &lt; → <, &#x4E00; → 一)
         - Filters out:
           * Control characters (Cc, Cf): newlines, tabs, format controls
           * Surrogate characters (Cs): invalid in UTF-8
           * Unassigned characters (Cn): not valid Unicode
           * Combining marks (Mn, Mc, Me): variation selectors, diacritics
-        - Tail is included because SVG inherits font-family: the tail is rendered
-          using the element's font, not the parent's font
 
     Example:
         >>> elem = ET.fromstring('<text>Hello &amp; world</text>')
@@ -2179,10 +2198,10 @@ def extract_text_characters(element: ET.Element) -> str:
         'Hello & world'
 
         >>> root = ET.fromstring('<text><tspan>A</tspan>B</text>')
-        >>> tspan = root[0]
-        >>> extract_text_characters(tspan)  # Returns 'AB' (text +
-        ...                                  # tail)
-        'AB'
+        >>> extract_text_characters(root)
+        'B'
+        >>> extract_text_characters(root[0])
+        'A'
 
         >>> elem = ET.fromstring('<text>Hello\\nWorld</text>')
         >>> extract_text_characters(elem)  # Newline filtered
@@ -2193,11 +2212,7 @@ def extract_text_characters(element: ET.Element) -> str:
         >>> extract_text_characters(elem)  # Variation selector filtered
         '©'
     """
-    result = ""
-    if element.text:
-        result += html.unescape(element.text)
-    if element.tail:
-        result += html.unescape(element.tail)
+    result = "".join(html.unescape(part) for part in _painted_strings(element))
 
     # Filter out non-renderable characters using Unicode categories
     # These characters have no glyphs and cause incorrect font matching in fontconfig
@@ -2233,8 +2248,7 @@ def extract_subset_characters(element: ET.Element) -> set[str]:
 
     Unlike :func:`extract_text_characters`, which selects a font, this keeps
     combining marks, variation selectors and joiners, and adds the uppercase
-    forms that all-caps and small-caps paint. A child's tail is painted with
-    this element's font.
+    forms that all-caps and small-caps paint.
 
     Args:
         element: XML element to extract text from.
@@ -2243,10 +2257,9 @@ def extract_subset_characters(element: ET.Element) -> set[str]:
         Set of characters, without control characters. Pass the characters of
         a whole font to :func:`add_shaped_forms`.
     """
-    parts = [element.text, element.tail, *(child.tail for child in element)]
     characters: set[str] = set()
-    for part in parts:
-        text = "".join(c for c in part or "" if unicodedata.category(c) != "Cc")
+    for part in _painted_strings(element):
+        text = "".join(c for c in part if unicodedata.category(c) != "Cc")
         for form in (text, text.upper()):
             characters.update(form, unicodedata.normalize("NFC", form))
     return characters

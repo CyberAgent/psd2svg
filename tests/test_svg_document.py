@@ -425,6 +425,17 @@ class TestSubsetUppercaseGlyphs:
         assert requested == [{ord("a")}, {ord("b")}]
         assert set(subset.getBestCmap()) == {ord(char) for char in "abAB"}
 
+    def test_tail_selects_the_parent_font(self, tmp_path: Path) -> None:
+        """A child's tail counts towards the parent's font, not the child's."""
+        path = tmp_path / "probe.ttf"
+        self._build_font(path, "abc")
+        requested, _ = self._embed(
+            path,
+            '<text font-family="Outer">a<tspan font-family="Inner">b</tspan>c</text>',
+        )
+
+        assert requested == [{ord("b")}, {ord("a"), ord("c")}]
+
 
 class TestSVGDocumentImageHandling:
     """Tests for SVGDocument image handling behavior."""
