@@ -783,7 +783,7 @@ class SVGDocument:
             )
 
         subset_codepoints = charset_codepoints | font_utils.create_charset_codepoints(
-            subset_chars
+            svg_utils.add_shaped_forms(subset_chars)
         )
         return matching_elements, charset_codepoints, subset_codepoints
 

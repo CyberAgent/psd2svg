@@ -2298,3 +2298,17 @@ class TestSafeUtf8:
         assert "\x09" in svg_utils.safe_utf8("Test\x09")  # TAB
         assert "\x0a" in svg_utils.safe_utf8("Test\x0a")  # LF
         assert "\x20" in svg_utils.safe_utf8("Test\x20")  # Space
+
+
+def test_extract_subset_characters_includes_child_tails() -> None:
+    """A child's tail is painted with the parent's font."""
+    element = svg_utils.fromstring("<text>a<tspan>b</tspan>c</text>")
+
+    assert svg_utils.extract_subset_characters(element) == set("aAcC")
+
+
+def test_add_shaped_forms_does_not_recombine_hangul() -> None:
+    """Jamo from different syllables do not add the syllables they could spell."""
+    added = svg_utils.add_shaped_forms(set("한글"))
+
+    assert {char for char in added if "\uac00" <= char <= "\ud7a3"} == set("하한그글")

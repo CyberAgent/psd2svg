@@ -256,11 +256,19 @@ class TestSubsetUppercaseGlyphs:
     """All-caps and small-caps paint glyphs that the text does not spell out."""
 
     @staticmethod
-    def _build_font(path: Path, characters: str) -> None:
+    def _build_font(
+        path: Path, characters: str, variation: tuple[int, int] | None = None
+    ) -> None:
         names = [".notdef", *(f"g{ord(char)}" for char in characters)]
+        uvs = []
+        if variation:
+            names.append("variant")
+            uvs.append((*variation, "variant"))
         builder = FontBuilder(1000, isTTF=True)
         builder.setupGlyphOrder(names)
-        builder.setupCharacterMap({ord(char): f"g{ord(char)}" for char in characters})
+        builder.setupCharacterMap(
+            {ord(char): f"g{ord(char)}" for char in characters}, uvs=uvs
+        )
         builder.setupGlyf({name: Glyph() for name in names})
         builder.setupHorizontalMetrics({name: (600, 0) for name in names})
         builder.setupHorizontalHeader(ascent=800, descent=-200)
@@ -270,10 +278,10 @@ class TestSubsetUppercaseGlyphs:
         builder.save(path)
 
     @staticmethod
-    def _embed(path: Path, body: str) -> tuple[list[set[int]], set[int]]:
+    def _embed(path: Path, body: str) -> tuple[list[set[int]], TTFont]:
         """Embed every font in body as path.
 
-        Returns the charsets used for matching and the subset's codepoints.
+        Returns the charsets used for matching and the subset font.
         """
         requested: list[set[int]] = []
 
@@ -300,7 +308,7 @@ class TestSubsetUppercaseGlyphs:
         match = re.search(r"base64,([A-Za-z0-9+/=]+)", output)
         assert match is not None
         font = TTFont(io.BytesIO(base64.b64decode(match.group(1))))
-        return requested, set(font.getBestCmap())
+        return requested, font
 
     @pytest.mark.parametrize(
         "body",
@@ -322,7 +330,7 @@ class TestSubsetUppercaseGlyphs:
         requested, subset = self._embed(path, body)
 
         assert requested == [{ord("a"), ord("ß")}]
-        assert subset == {ord(char) for char in "aßAS"}
+        assert set(subset.getBestCmap()) == {ord(char) for char in "aßAS"}
 
     @pytest.mark.parametrize(
         ("text", "painted"),
@@ -341,10 +349,15 @@ class TestSubsetUppercaseGlyphs:
             ("葛\U000e0100", "葛\U000e0100"),
             # Zero width joiner
             ("a\u200db", "a\u200dbAB"),
-            # Decomposed text that a shaper composes, one mark at a time
-            ("e\u0302\u0301", "e\u0302\u0301\u00ea\u1ebfE\u00ca\u1ebe"),
+            # Decomposed text that a shaper composes, whichever marks come first
+            (
+                "e\u0302\u0301",
+                "e\u0302\u0301\u00e9\u00ea\u1ebfE\u00c9\u00ca\u1ebe",
+            ),
             # Precomposed text that a shaper decomposes
             ("\u01f5", "\u01f5g\u0301\u01f4G"),
+            # Precomposed Hangul that a shaper splits before the final consonant
+            ("\uac01", "\uac01\uac00\u1100\u1161\u11a8"),
             # Text that looks like an entity is painted literally
             ("&amp;lt;", "&lt;LT<"),
         ],
@@ -359,7 +372,32 @@ class TestSubsetUppercaseGlyphs:
 
         _, subset = self._embed(path, f'<text font-family="Probe-A">{text}</text>')
 
-        assert subset == {ord(char) for char in painted}
+        assert set(subset.getBestCmap()) == {ord(char) for char in painted}
+
+    def test_subset_keeps_variation_sequences(self, tmp_path: Path) -> None:
+        """A variation selector keeps the variant glyph it maps to."""
+        path = tmp_path / "probe.ttf"
+        sequence = (0x845B, 0xE0100)
+        self._build_font(path, "\u845b\U000e0100", variation=sequence)
+
+        _, subset = self._embed(
+            path, '<text font-family="Probe-A">\u845b\U000e0100</text>'
+        )
+
+        assert subset["cmap"].getcmap(0, 5).uvsDict == {
+            sequence[1]: [(sequence[0], "variant")]
+        }
+
+    def test_subset_composes_across_elements(self, tmp_path: Path) -> None:
+        """A shaper composes a base and a mark from separate elements."""
+        path = tmp_path / "probe.ttf"
+        self._build_font(path, "eE\u0301\u00e9\u00c9z")
+
+        _, subset = self._embed(
+            path, '<text font-family="Probe-A">e<tspan>\u0301</tspan></text>'
+        )
+
+        assert set(subset.getBestCmap()) == {ord(c) for c in "eE\u0301\u00e9\u00c9"}
 
     def test_names_sharing_a_face_merge_uppercase_forms(self, tmp_path: Path) -> None:
         """Two names for one face share a subset that serves both."""
@@ -372,7 +410,7 @@ class TestSubsetUppercaseGlyphs:
         )
 
         assert requested == [{ord("a")}, {ord("b")}]
-        assert subset == {ord(char) for char in "abAB"}
+        assert set(subset.getBestCmap()) == {ord(char) for char in "abAB"}
 
 
 class TestSVGDocumentImageHandling:
