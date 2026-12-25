@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Chromium painted those letters with a fallback font.
 - **Subset fonts keep combining marks and variation selectors** (#595)
   - Thai, Devanagari and accented text could render as missing-glyph boxes.
-- **Font matching counts text after a child element towards the parent's font**
+- **Font matching counts text after a child element towards the parent's font** (#598)
 
 ## [0.16.0] - 2026-12-23
 
