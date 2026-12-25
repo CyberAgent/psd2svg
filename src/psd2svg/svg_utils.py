@@ -1,7 +1,9 @@
 import copy
+import functools
 import html
 import logging
 import re
+import sys
 import unicodedata
 import xml.etree.ElementTree as ET
 from bisect import bisect_right
@@ -2214,6 +2216,83 @@ def extract_text_characters(element: ET.Element) -> str:
     result = "".join(char for char in result if should_keep(char))
 
     return result
+
+
+_HANGUL_SYLLABLES = range(0xAC00, 0xD7A4)
+
+# Characters HarfBuzz requests for vowels that Unicode does not decompose.
+_SHAPER_PARTS = {
+    "\u0e33": "\u0e4d\u0e32",  # Thai sara am
+    "\u0eb3": "\u0ecd\u0eb2",  # Lao vowel am
+    **dict.fromkeys("\u17be\u17bf\u17c0\u17c4\u17c5", "\u17c1"),  # Khmer
+}
+
+
+def extract_subset_characters(element: ET.Element) -> set[str]:
+    """Extract the characters that an element's font paints.
+
+    Unlike :func:`extract_text_characters`, which selects a font, this keeps
+    combining marks, variation selectors and joiners, and adds the uppercase
+    forms that all-caps and small-caps paint. A child's tail is painted with
+    this element's font.
+
+    Args:
+        element: XML element to extract text from.
+
+    Returns:
+        Set of characters, without control characters. Pass the characters of
+        a whole font to :func:`add_shaped_forms`.
+    """
+    parts = [element.text, element.tail, *(child.tail for child in element)]
+    characters: set[str] = set()
+    for part in parts:
+        text = "".join(c for c in part or "" if unicodedata.category(c) != "Cc")
+        for form in (text, text.upper()):
+            characters.update(form, unicodedata.normalize("NFC", form))
+    return characters
+
+
+@functools.cache
+def _compositions() -> tuple[tuple[str, frozenset[str]], ...]:
+    """Return each composable character with the characters it decomposes to.
+
+    Hangul syllables are left out: they compose from adjacent jamo only, and
+    every combination of the jamo in a Korean text is most of the block.
+    """
+    compositions = []
+    for codepoint in range(sys.maxunicode + 1):
+        char = chr(codepoint)
+        if codepoint in _HANGUL_SYLLABLES or not unicodedata.decomposition(char):
+            continue
+        parts = unicodedata.normalize("NFD", char)
+        if parts != char and unicodedata.normalize("NFC", parts) == char:
+            compositions.append((char, frozenset(parts)))
+    return tuple(compositions)
+
+
+def add_shaped_forms(characters: set[str]) -> set[str]:
+    """Add the characters that a shaper may substitute for the given ones.
+
+    A shaper decomposes or composes depending on which glyphs the font has, and
+    composes across inline elements, so this includes every composition of the
+    characters present.
+
+    Args:
+        characters: All characters painted with one font.
+
+    Returns:
+        The characters and their shaped forms.
+    """
+    shaped = set(characters)
+    for char in characters:
+        shaped.update(unicodedata.normalize("NFD", char))
+        shaped.update(_SHAPER_PARTS.get(char, ""))
+        # Hangul composes algorithmically: a final consonant may stay separate.
+        if ord(char) in _HANGUL_SYLLABLES:
+            final = (ord(char) - _HANGUL_SYLLABLES.start) % 28
+            shaped.add(chr(ord(char) - final))
+    shaped.update(char for char, parts in _compositions() if parts <= shaped)
+    return shaped
 
 
 def replace_font_family(
