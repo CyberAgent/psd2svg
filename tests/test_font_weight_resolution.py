@@ -27,7 +27,7 @@ class TestFontWeightResolution:
         assert text is not None
 
         # Check that font-family was resolved and font-weight was set
-        assert text.get("font-family") == "Arial"
+        assert text.get("font-family") == "'Arial'"
         assert text.get("font-weight") == "700"  # Bold
 
     def test_italic_font_style_set_after_resolution(self) -> None:
@@ -44,7 +44,7 @@ class TestFontWeightResolution:
         ns = {"svg": "http://www.w3.org/2000/svg"}
         text = svg.find(".//svg:text", ns)
         assert text is not None
-        assert text.get("font-family") == "Arial"
+        assert text.get("font-family") == "'Arial'"
         assert text.get("font-style") == "italic"
 
     def test_bold_italic_both_set_after_resolution(self) -> None:
@@ -61,7 +61,7 @@ class TestFontWeightResolution:
         ns = {"svg": "http://www.w3.org/2000/svg"}
         text = svg.find(".//svg:text", ns)
         assert text is not None
-        assert text.get("font-family") == "Arial"
+        assert text.get("font-family") == "'Arial'"
         assert text.get("font-weight") == "700"
         assert text.get("font-style") == "italic"
 
@@ -79,7 +79,7 @@ class TestFontWeightResolution:
         ns = {"svg": "http://www.w3.org/2000/svg"}
         text = svg.find(".//svg:text", ns)
         assert text is not None
-        assert text.get("font-family") == "Arial"
+        assert text.get("font-family") == "'Arial'"
         assert text.get("font-weight") is None  # No attribute for 400 (Regular)
         assert text.get("font-style") is None
 
@@ -102,7 +102,7 @@ class TestFontWeightResolution:
         ns = {"svg": "http://www.w3.org/2000/svg"}
         text = svg.find(".//svg:text", ns)
         assert text is not None
-        assert text.get("font-family") == "Hiragino Mincho StdN"
+        assert text.get("font-family") == "'Hiragino Mincho StdN'"
         assert text.get("font-weight") == "250"  # W2, not the pre-existing bold
 
     def test_faux_italic_survives_a_non_italic_face(self) -> None:
@@ -124,7 +124,7 @@ class TestFontWeightResolution:
         ns = {"svg": "http://www.w3.org/2000/svg"}
         text = svg.find(".//svg:text", ns)
         assert text is not None
-        assert text.get("font-family") == "Arial"
+        assert text.get("font-family") == "'Arial'"
         assert text.get("font-style") == "italic"
         assert text.get("font-weight") is None  # Arial is Regular
 
@@ -151,7 +151,9 @@ class TestFontWeightResolution:
             ns = {"svg": "http://www.w3.org/2000/svg"}
             text = svg.find(".//svg:text", ns)
             assert text is not None
-            assert text.get("font-family") == expected_family, f"Failed for {ps_name}"
+            assert text.get("font-family") == f"'{expected_family}'", (
+                f"Failed for {ps_name}"
+            )
             assert text.get("font-weight") == expected_weight, (
                 f"Failed weight for {ps_name}"
             )
@@ -173,5 +175,5 @@ class TestFontWeightResolution:
         assert len(texts) == 3
 
         for text in texts:
-            assert text.get("font-family") == "Arial"
+            assert text.get("font-family") == "'Arial'"
             assert text.get("font-weight") == "700"

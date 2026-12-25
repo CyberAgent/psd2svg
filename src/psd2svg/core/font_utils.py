@@ -17,7 +17,7 @@ try:
 except ImportError:
     HAS_FONTCONFIG = False
 
-from psd2svg import font_subsetting
+from psd2svg import font_subsetting, svg_utils
 from psd2svg.core import font_mapping as _font_mapping
 from psd2svg.core.font_weights import fontconfig_to_opentype_weight
 
@@ -302,7 +302,7 @@ class FontInfo:
         css_weight = self.css_weight
 
         return f"""@font-face {{
-  font-family: '{self.family}';
+  font-family: {svg_utils.format_font_family_list([self.family])};
   src: url({data_uri});
   font-weight: {css_weight};
   font-style: {font_style};

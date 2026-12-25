@@ -2303,3 +2303,19 @@ def test_add_shaped_forms_does_not_recombine_hangul() -> None:
     added = svg_utils.add_shaped_forms(set("한글"))
 
     assert {char for char in added if "\uac00" <= char <= "\ud7a3"} == set("하한그글")
+
+
+@pytest.mark.parametrize(
+    "families, expected",
+    [
+        (["Source Sans 3"], "'Source Sans 3'"),
+        (["Exo 2", "sans-serif"], "'Exo 2', sans-serif"),
+        (["Bob's Font"], '"Bob\'s Font"'),
+        (["A, B"], "'A, B'"),
+        (["Both ' and \""], '"Both \' and \\""'),
+    ],
+)
+def test_font_family_list_round_trip(families: list[str], expected: str) -> None:
+    value = svg_utils.format_font_family_list(families)
+    assert value == expected
+    assert svg_utils.parse_font_family_list(value) == families

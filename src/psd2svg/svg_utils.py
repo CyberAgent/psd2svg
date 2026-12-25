@@ -26,6 +26,69 @@ DEFAULT_NUMBER_DIGITS = 2
 _TEXT_CHILD_TAGS = frozenset({"tspan", "textPath", "a"})
 _UNRENDERED_XHTML_TAGS = frozenset({"head", "script", "style", "template", "title"})
 
+# Generic font family keywords, whose face the renderer chooses.
+GENERIC_FONT_FAMILIES = frozenset(
+    {
+        "-apple-system",
+        "blinkmacsystemfont",
+        "cursive",
+        "emoji",
+        "fangsong",
+        "fantasy",
+        "math",
+        "monospace",
+        "sans-serif",
+        "serif",
+        "system-ui",
+        "ui-monospace",
+        "ui-rounded",
+        "ui-sans-serif",
+        "ui-serif",
+    }
+)
+
+# Keywords that mean something else when quoted.
+_UNQUOTED_FONT_FAMILIES = GENERIC_FONT_FAMILIES | {
+    "inherit",
+    "initial",
+    "revert",
+    "revert-layer",
+    "unset",
+}
+
+_FONT_FAMILY_ITEM_RE: Pattern[str] = re.compile(
+    r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,"']|["'])+"""
+)
+
+
+def parse_font_family_list(value: str) -> list[str]:
+    """Split a CSS font-family list into family names."""
+    families = []
+    for item in _FONT_FAMILY_ITEM_RE.findall(value):
+        name = item.strip()
+        if len(name) > 1 and name[0] in "'\"" and name[-1] == name[0]:
+            name = re.sub(r"\\(.)", r"\1", name[1:-1])
+        if name:
+            families.append(name)
+    return families
+
+
+def format_font_family_list(families: Sequence[str]) -> str:
+    """Join family names into a CSS font-family list.
+
+    Names are quoted because an unquoted one must be a sequence of identifiers,
+    which rules out words such as the "3" of "Source Sans 3".
+    """
+    items = []
+    for name in families:
+        if name.lower() not in _UNQUOTED_FONT_FAMILIES:
+            # resvg does not decode escapes, so pick a quote the name lacks.
+            quote = '"' if "'" in name else "'"
+            escaped = name.replace("\\", "\\\\").replace(quote, "\\" + quote)
+            name = f"{quote}{escaped}{quote}"
+        items.append(name)
+    return ", ".join(items)
+
 
 def safe_utf8(text: str) -> str:
     """Remove illegal and problematic XML characters from text.
@@ -1983,7 +2046,7 @@ def extract_font_families(svg: ET.Element) -> set[str]:
 
     Note:
         - Extracts ALL fonts from comma-separated font-family lists
-        - Strips quotes from font family names
+        - Unquotes font family names
         - Searches both font-family attributes and CSS style attributes
 
     Example:
@@ -2003,11 +2066,7 @@ def extract_font_families(svg: ET.Element) -> set[str]:
         # Check font-family attribute
         font_family = elem.get("font-family")
         if font_family:
-            # Parse comma-separated list, extract all fonts, strip quotes
-            for font in font_family.split(","):
-                font_name = font.strip().strip("'\"")
-                if font_name:
-                    font_families.add(font_name)
+            font_families.update(parse_font_family_list(font_family))
 
         # Also check style attribute for font-family
         style = elem.get("style")
@@ -2016,11 +2075,7 @@ def extract_font_families(svg: ET.Element) -> set[str]:
             for part in style.split(";"):
                 if "font-family" in part and ":" in part:
                     value = part.split(":", 1)[1].strip()
-                    # Parse comma-separated list, extract all fonts
-                    for font in value.split(","):
-                        font_name = font.strip().strip("'\"")
-                        if font_name:
-                            font_families.add(font_name)
+                    font_families.update(parse_font_family_list(value))
 
     return font_families
 
@@ -2120,18 +2175,15 @@ def _element_uses_font_family(
         # Check direct font-family attribute
         elem_font_family = current.get("font-family")
         if elem_font_family:
-            clean_family = elem_font_family.strip("'\"").split(",")[0].strip("'\"")
-            return clean_family.lower() == target_font
+            families = parse_font_family_list(elem_font_family)
+            return bool(families) and families[0].lower() == target_font
 
         # Check style attribute for font-family
         style = current.get("style")
         if style and "font-family:" in style:
             match = re.search(r"font-family:\s*([^;]+)", style)
             if match:
-                font_family_value = match.group(1).strip()
-                families = [
-                    f.strip().strip("'\"") for f in font_family_value.split(",")
-                ]
+                families = parse_font_family_list(match.group(1))
                 if families:
                     return families[0].lower() == target_font
 
@@ -2361,10 +2413,10 @@ def replace_font_family(
 
     Example:
         Before: <text font-family="ArialMT">Hello</text>
-        After:  <text font-family="Arial">Hello</text>
+        After:  <text font-family="'Arial'">Hello</text>
 
-        Before: <text font-family="ArialMT, Helvetica">Hello</text>
-        After:  <text font-family="Arial, Helvetica">Hello</text>
+        Before: <text font-family="ArialMT, sans-serif">Hello</text>
+        After:  <text font-family="'Arial', sans-serif">Hello</text>
 
         Before: <text style="font-family: ArialMT">Hello</text>
         After:  <text style="font-family: 'Arial'">Hello</text>
@@ -2372,22 +2424,19 @@ def replace_font_family(
     Note:
         - Replaces first occurrence of old_font_family in comma-separated list
         - If old_font_family not found, does nothing
-        - For font-family attributes: no quotes (attribute delimiter is sufficient)
-        - For style attributes: quotes font names for CSS compliance
+        - Quotes every family name except generic keywords
         - Updates font-family attribute with higher priority than style
     """
     # Check font-family attribute first (higher priority)
     existing_font_family = element.get("font-family")
     if existing_font_family:
-        # Parse existing font families
-        families = [f.strip().strip("'\"") for f in existing_font_family.split(",")]
+        families = parse_font_family_list(existing_font_family)
         # Replace old font with new font
         if old_font_family in families:
             families = [
                 new_font_family if f == old_font_family else f for f in families
             ]
-            # No quotes for SVG attributes (attribute delimiter is sufficient)
-            element.set("font-family", ", ".join(families))
+            element.set("font-family", format_font_family_list(families))
         return  # Attribute has priority, don't check style
 
     # Check style attribute for font-family
@@ -2395,16 +2444,13 @@ def replace_font_family(
     if style and "font-family:" in style:
 
         def replace_in_style(match: re.Match[str]) -> str:
-            font_family_value = match.group(1).strip()
-            # Parse existing font families
-            families = [f.strip().strip("'\"") for f in font_family_value.split(",")]
+            families = parse_font_family_list(match.group(1))
             # Replace old font with new font
             if old_font_family in families:
                 families = [
                     new_font_family if f == old_font_family else f for f in families
                 ]
-            # Quote all families for CSS compliance
-            return "font-family: " + ", ".join(f"'{f}'" for f in families)
+            return "font-family: " + format_font_family_list(families)
 
         # Replace font-family in style attribute
         updated_style = re.sub(r"font-family:\s*([^;]+)", replace_in_style, style)
