@@ -436,6 +436,44 @@ class TestSubsetUppercaseGlyphs:
 
         assert requested == [{ord("b")}, {ord("a"), ord("c")}]
 
+    @pytest.mark.parametrize(
+        "body, painted",
+        [
+            (
+                '<text font-family="F"><textPath><tspan>a</tspan>b</textPath></text>',
+                "ab",
+            ),
+            ('<text font-family="F"><a><tspan>a</tspan>b</a></text>', "ab"),
+            (
+                '<g font-family="F"><foreignObject>'
+                '<div xmlns="http://www.w3.org/1999/xhtml">'
+                "<span>a</span>b</div></foreignObject></g>",
+                "ab",
+            ),
+            (
+                '<foreignObject><p xmlns="http://www.w3.org/1999/xhtml" '
+                'style="font-family: F">a<script>x</script>b</p></foreignObject>',
+                "ab",
+            ),
+            (
+                '<g font-family="F"><metadata>x</metadata>'
+                "<text>a<title>x</title>b</text></g>",
+                "ab",
+            ),
+            ('<text font-family="F">a<a font-family="Other">x</a>b</text>', "ab"),
+        ],
+    )
+    def test_collects_the_text_a_font_paints(
+        self, tmp_path: Path, body: str, painted: str
+    ) -> None:
+        """Every painted string counts towards its effective font, and no other."""
+        path = tmp_path / "probe.ttf"
+        self._build_font(path, "abx")
+
+        requested, _ = self._embed(path, body)
+
+        assert requested == [{ord(char) for char in painted}]
+
 
 class TestSVGDocumentImageHandling:
     """Tests for SVGDocument image handling behavior."""

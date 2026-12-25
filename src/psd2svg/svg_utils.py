@@ -21,9 +21,8 @@ ILLEGAL_XML_RE: Pattern[str] = re.compile(
 
 DEFAULT_NUMBER_DIGITS = 2
 
-# Elements that can be selected by font, and elements whose text is never painted.
-_FONT_TEXT_TAGS = frozenset({"text", "tspan", "p", "span"})
-_UNPAINTED_TAGS = frozenset({"title", "desc", "style"})
+# Elements outside the XHTML namespace whose text is painted.
+_TEXT_CONTENT_TAGS = frozenset({"text", "tspan", "textPath", "a", "p", "span"})
 
 
 def safe_utf8(text: str) -> str:
@@ -2077,7 +2076,7 @@ def find_elements_with_font_family(
             tag = tag.split("}", 1)[1]
 
         # Only process text/tspan and XHTML text elements (p, span from foreignObject)
-        if tag not in _FONT_TEXT_TAGS:
+        if tag not in ("text", "tspan", "p", "span"):
             continue
 
         # Check if element uses target font (with or without inheritance)
@@ -2146,25 +2145,39 @@ def _element_uses_font_family(
     return False
 
 
-def _painted_strings(element: ET.Element) -> list[str]:
-    """Return the strings that are painted with an element's font.
+def find_painting_elements(svg: ET.Element, font_family: str) -> list[ET.Element]:
+    """Find the elements whose text is painted with a font.
 
-    These are the element's own text and its children's tails, not its own tail.
-    A child that :func:`find_elements_with_font_family` cannot return, such as
-    ``<textPath>`` or ``<b>``, is walked into unless it declares a font.
+    Unlike :func:`find_elements_with_font_family`, which returns the elements to
+    rewrite, this includes wrappers such as ``<textPath>`` and XHTML ``<div>``.
+
+    Args:
+        svg: SVG element tree to search.
+        font_family: Font family name to search for (case-insensitive).
+
+    Returns:
+        Elements that can paint text and whose effective font is font_family.
     """
-    strings = [element.text or ""]
-    for child in element:
-        if isinstance(child.tag, str):
-            tag = child.tag.split("}")[-1]
-            if (
-                tag not in _FONT_TEXT_TAGS | _UNPAINTED_TAGS
-                and "font-family" not in child.attrib
-                and "font-family" not in child.get("style", "")
-            ):
-                strings.extend(_painted_strings(child))
-        strings.append(child.tail or "")
-    return strings
+    parent_map = {c: p for p in svg.iter() for c in p}
+    elements: list[ET.Element] = []
+    for element in svg.iter():
+        if not isinstance(element.tag, str):
+            continue
+        tag = element.tag.split("}")[-1]
+        paints = tag in _TEXT_CONTENT_TAGS or (
+            element.tag.startswith(f"{{{XHTML_NAMESPACE}}}")
+            and tag not in ("script", "style")
+        )
+        if paints and _element_uses_font_family(
+            element, parent_map, font_family.lower()
+        ):
+            elements.append(element)
+    return elements
+
+
+def _painted_strings(element: ET.Element) -> list[str]:
+    """Return an element's own text and its children's tails."""
+    return [element.text or "", *(child.tail or "" for child in element)]
 
 
 def extract_text_characters(element: ET.Element) -> str:
@@ -2184,7 +2197,7 @@ def extract_text_characters(element: ET.Element) -> str:
     Note:
         - Includes element.text and the tails of child elements
         - Excludes element.tail, which is painted with the parent's font
-        - Excludes the text of child text, tspan, p and span elements
+        - Excludes the text of child elements
         - Decodes HTML/XML entities (e.g., &lt; → <, &#x4E00; → 一)
         - Filters out:
           * Control characters (Cc, Cf): newlines, tabs, format controls

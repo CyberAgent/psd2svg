@@ -768,7 +768,7 @@ class SVGDocument:
         # Step 2: Extract characters from these elements
         chars_for_font: set[str] = set()
         subset_chars: set[str] = set()
-        for element in matching_elements:
+        for element in svg_utils.find_painting_elements(svg, font_name):
             text_content = svg_utils.extract_text_characters(element)
             if text_content:
                 chars_for_font.update(text_content)
