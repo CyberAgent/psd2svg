@@ -2326,6 +2326,11 @@ def test_font_family_list_round_trip(families: list[str], expected: str) -> None
     [
         (r"Probe\ \!important", ["Probe !important"]),
         ("'a !important'", ["a !important"]),
+        (r"Probe\d800", ["Probe\ufffd"]),
+        ("Probe /* preferred */ Font", ["Probe Font"]),
+        ("Probe\\ ", ["Probe "]),
+        ("Bob's Font", ["Bob's Font"]),
+        ("3270Narrow, A-OTF 3", ["3270Narrow", "A-OTF 3"]),
         (r"Probe\,Font, serif", ["Probe,Font", "serif"]),
         ("Probe  \t Font", ["Probe Font"]),
         ("'Probe  Font'", ["Probe  Font"]),
@@ -2348,7 +2353,7 @@ def test_replace_font_family_quotes_a_keyword_family_name() -> None:
 
 
 def test_parse_font_family_list_decodes_escapes() -> None:
-    value = r"'\41 rial', Times\ New !important"
+    value = r"'\41 rial', Times\ New"
 
     assert svg_utils.parse_font_family_list(value) == ["Arial", "Times New"]
 
@@ -2363,8 +2368,34 @@ def test_parse_font_family_list_decodes_escapes() -> None:
 )
 def test_replace_font_family_keeps_meaning(value: str, expected: str) -> None:
     element = ET.Element("text", {"style": f"font-family: {value}"})
-    name = svg_utils.parse_font_family_list(value)[0]
+    listed = svg_utils.get_font_family_value(f"font-family: {value}")
+    assert listed is not None
+    name = svg_utils.parse_font_family_list(listed)[0]
 
     svg_utils.replace_font_family(element, name, name)
 
     assert element.get("style") == f"font-family: {expected}"
+
+
+@pytest.mark.parametrize(
+    "style, expected",
+    [
+        (
+            "font-family: 'No;Such'; font-size: 12px",
+            "font-family: 'No;Such'; font-size: 12px",
+        ),
+        (
+            "fill: url('a;b'); FONT-FAMILY:Probe\\a Font ! important",
+            "fill: url('a;b'); font-family: 'Probe\\a Font' !important",
+        ),
+    ],
+)
+def test_replace_font_family_in_style_declarations(style: str, expected: str) -> None:
+    element = ET.Element("text", {"style": style})
+    value = svg_utils.get_font_family_value(style)
+    assert value is not None
+    name = svg_utils.parse_font_family_list(value)[0]
+
+    svg_utils.replace_font_family(element, name, name)
+
+    assert element.get("style") == expected

@@ -3,7 +3,6 @@
 import html
 import io
 import logging
-import re
 import xml.etree.ElementTree as ET
 
 from fontTools import subset
@@ -245,13 +244,11 @@ def _extract_font_family(element: ET.Element) -> str | None:
         "Arial"
     """
     # Try style attribute first
-    style = element.get("style", "")
-    if style:
-        match = re.search(r"font-family:([^;]+)", style)
-        if match:
-            families = svg_utils.parse_font_family_list(match.group(1))
-            # Return last font (the embedded one in fallback chain)
-            return families[-1] if families else None
+    value = svg_utils.get_font_family_value(element.get("style", ""))
+    if value:
+        families = svg_utils.parse_font_family_list(value)
+        # Return last font (the embedded one in fallback chain)
+        return families[-1] if families else None
 
     # Try direct font-family attribute
     font_family = element.get("font-family")
