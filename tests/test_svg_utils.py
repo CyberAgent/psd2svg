@@ -2319,3 +2319,26 @@ def test_font_family_list_round_trip(families: list[str], expected: str) -> None
     value = svg_utils.format_font_family_list(families)
     assert value == expected
     assert svg_utils.parse_font_family_list(value) == families
+
+
+def test_parse_font_family_list_decodes_escapes() -> None:
+    value = r"'\41 rial', Times\ New !important"
+
+    assert svg_utils.parse_font_family_list(value) == ["Arial", "Times New"]
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("'inherit'", "'inherit'"),
+        (r"'\41 rial', serif", r"'\41 rial', serif"),
+        ("Probe 3 !important", "'Probe 3' !important"),
+    ],
+)
+def test_replace_font_family_keeps_meaning(value: str, expected: str) -> None:
+    element = ET.Element("text", {"style": f"font-family: {value}"})
+    name = svg_utils.parse_font_family_list(value)[0]
+
+    svg_utils.replace_font_family(element, name, name)
+
+    assert element.get("style") == f"font-family: {expected}"

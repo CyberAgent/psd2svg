@@ -6,7 +6,7 @@ from importlib.resources import files
 from typing import TYPE_CHECKING, Any
 
 from psd2svg.diagnostics import Diagnostic, Severity
-from psd2svg.svg_utils import GENERIC_FONT_FAMILIES
+from psd2svg.svg_utils import GENERIC_FONT_FAMILIES, unescape_css
 
 if TYPE_CHECKING:
     from playwright.sync_api import CDPSession, Page
@@ -29,22 +29,6 @@ _PREPARE_SCRIPT = (
     files(__package__).joinpath("chromium_font_check.js").read_text("utf-8")
 )
 
-# A CSS escape: up to six hex digits and one optional space, or any character.
-_ESCAPE_RE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})\s?|(.))", re.DOTALL)
-
-
-def _unescape(value: str) -> str:
-    """Decode the CSS escapes of a serialized name."""
-
-    def decode(match: re.Match[str]) -> str:
-        digits, character = match.groups()
-        if digits is None:
-            return character
-        codepoint = int(digits, 16)
-        return chr(codepoint) if 0 < codepoint <= 0x10FFFF else "\ufffd"
-
-    return _ESCAPE_RE.sub(decode, value)
-
 
 def _first_family(value: str) -> tuple[str, bool]:
     """Return the first family of a list and whether it was quoted."""
@@ -52,8 +36,8 @@ def _first_family(value: str) -> tuple[str, bool]:
     assert match is not None
     double, single, bare = match.groups()
     if bare is not None:
-        return _unescape(bare.strip()), False
-    return _unescape(double if double is not None else single), True
+        return unescape_css(bare.strip()), False
+    return unescape_css(double if double is not None else single), True
 
 
 def _text_nodes(node: dict[str, Any]) -> Iterator[tuple[int, int]]:

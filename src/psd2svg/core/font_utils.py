@@ -302,7 +302,7 @@ class FontInfo:
         css_weight = self.css_weight
 
         return f"""@font-face {{
-  font-family: {svg_utils.format_font_family_list([self.family])};
+  font-family: {svg_utils.quote_font_family(self.family)};
   src: url({data_uri});
   font-weight: {css_weight};
   font-style: {font_style};
