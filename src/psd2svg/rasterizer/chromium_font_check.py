@@ -6,6 +6,7 @@ from importlib.resources import files
 from typing import TYPE_CHECKING, Any
 
 from psd2svg.diagnostics import Diagnostic, Severity
+from psd2svg.svg_utils import GENERIC_FONT_FAMILIES
 
 if TYPE_CHECKING:
     from playwright.sync_api import CDPSession, Page
@@ -13,27 +14,6 @@ if TYPE_CHECKING:
 # First entry of a font-family list, quoted or not.
 _FIRST_FAMILY_RE = re.compile(
     r"""\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,]*))"""
-)
-
-# Keywords whose face the browser chooses, so there is nothing to compare.
-_UNCOMPARABLE = frozenset(
-    {
-        "-apple-system",
-        "blinkmacsystemfont",
-        "cursive",
-        "emoji",
-        "fangsong",
-        "fantasy",
-        "math",
-        "monospace",
-        "sans-serif",
-        "serif",
-        "system-ui",
-        "ui-monospace",
-        "ui-rounded",
-        "ui-sans-serif",
-        "ui-serif",
-    }
 )
 
 # Levels of the DOM fetched per CDP request.
@@ -164,7 +144,7 @@ def check_fonts(page: "Page") -> list[Diagnostic]:
             continue
         family, quoted = requested
         key = family.casefold()
-        if not quoted and key in _UNCOMPARABLE:
+        if not quoted and key in GENERIC_FONT_FAMILIES:
             continue
         for font in system:
             actual = font.get("postScriptName") or font["familyName"]

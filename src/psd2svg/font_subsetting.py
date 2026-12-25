@@ -3,12 +3,13 @@
 import html
 import io
 import logging
-import re
 import xml.etree.ElementTree as ET
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
+
+from psd2svg import svg_utils
 
 logger = logging.getLogger(__name__)
 
@@ -243,21 +244,16 @@ def _extract_font_family(element: ET.Element) -> str | None:
         "Arial"
     """
     # Try style attribute first
-    style = element.get("style", "")
-    if style:
-        match = re.search(r"font-family:\s*([^;]+)", style)
-        if match:
-            font_family_value = match.group(1).strip()
-            # Parse comma-separated list of fonts
-            families = [f.strip().strip("'\"") for f in font_family_value.split(",")]
-            # Return last font (the embedded one in fallback chain)
-            return families[-1] if families else None
+    value = svg_utils.get_font_family_value(element.get("style", ""))
+    if value:
+        families = svg_utils.parse_font_family_list(value)
+        # Return last font (the embedded one in fallback chain)
+        return families[-1] if families else None
 
     # Try direct font-family attribute
     font_family = element.get("font-family")
     if font_family:
-        # Parse comma-separated list
-        families = [f.strip().strip("'\"") for f in font_family.split(",")]
+        families = svg_utils.parse_font_family_list(font_family)
         # Return last font (the embedded one in fallback chain)
         return families[-1] if families else None
 

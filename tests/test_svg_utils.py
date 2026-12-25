@@ -2303,3 +2303,148 @@ def test_add_shaped_forms_does_not_recombine_hangul() -> None:
     added = svg_utils.add_shaped_forms(set("한글"))
 
     assert {char for char in added if "\uac00" <= char <= "\ud7a3"} == set("하한그글")
+
+
+@pytest.mark.parametrize(
+    "families, expected",
+    [
+        (["Source Sans 3"], "'Source Sans 3'"),
+        (["Exo 2", "sans-serif"], "'Exo 2', sans-serif"),
+        (["Bob's Font"], '"Bob\'s Font"'),
+        (["A, B"], "'A, B'"),
+        (["Both ' and \""], '"Both \' and \\""'),
+    ],
+)
+def test_font_family_list_round_trip(families: list[str], expected: str) -> None:
+    value = svg_utils.format_font_family_list(families)
+    assert value == expected
+    assert svg_utils.parse_font_family_list(value) == families
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (r"Probe\ \!important", ["Probe !important"]),
+        ("'a !important'", ["a !important"]),
+        (r"Probe\d800", ["Probe\ufffd"]),
+        ("Probe /* preferred */ Font", ["Probe Font"]),
+        ("Probe\\ ", ["Probe "]),
+        ("Bob's Font", ["Bob's Font"]),
+        ("3270Narrow, A-OTF 3", ["3270Narrow", "A-OTF 3"]),
+        ("'Arial', Bob's", ["Arial", "Bob's"]),
+        ("'Bob's'", ["Bob's"]),
+        (r"3270\ Narrow", ["3270 Narrow"]),
+        (r"Probe\,Font, serif", ["Probe,Font", "serif"]),
+        ("Probe  \t Font", ["Probe Font"]),
+        ("'Probe  Font'", ["Probe  Font"]),
+        ("Probe\u00a0Font", ["Probe\u00a0Font"]),
+        ("\u00a0Probe", ["\u00a0Probe"]),
+        ("\\41\u00a0B", ["A\u00a0B"]),
+        ("\\41\r\nB", ["AB"]),
+    ],
+)
+def test_parse_font_family_list(value: str, expected: list[str]) -> None:
+    assert svg_utils.parse_font_family_list(value) == expected
+
+
+def test_replace_font_family_quotes_a_keyword_family_name() -> None:
+    element = ET.Element("text", {"font-family": "SerifPS, serif"})
+
+    svg_utils.replace_font_family(element, "SerifPS", "serif")
+
+    assert element.get("font-family") == "'serif', serif"
+
+
+def test_parse_font_family_list_decodes_escapes() -> None:
+    value = r"'\41 rial', Times\ New"
+
+    assert svg_utils.parse_font_family_list(value) == ["Arial", "Times New"]
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("'inherit'", "'inherit'"),
+        (r"'\41 rial', serif", r"'\41 rial', serif"),
+        ("Probe 3 !important", "'Probe 3' !important"),
+    ],
+)
+def test_replace_font_family_keeps_meaning(value: str, expected: str) -> None:
+    element = ET.Element("text", {"style": f"font-family: {value}"})
+    listed = svg_utils.get_font_family_value(f"font-family: {value}")
+    assert listed is not None
+    name = svg_utils.parse_font_family_list(listed)[0]
+
+    svg_utils.replace_font_family(element, name, name)
+
+    assert element.get("style") == f"font-family: {expected}"
+
+
+@pytest.mark.parametrize(
+    "style, expected",
+    [
+        (
+            "font-family: 'No;Such'; font-size: 12px",
+            "font-family: 'No;Such'; font-size: 12px",
+        ),
+        (
+            "fill: url('a;b'); FONT-FAMILY:Probe\\a Font ! important",
+            "fill: url('a;b'); font-family: 'Probe\\a Font' !important",
+        ),
+    ],
+)
+def test_replace_font_family_in_style_declarations(style: str, expected: str) -> None:
+    element = ET.Element("text", {"style": style})
+    value = svg_utils.get_font_family_value(style)
+    assert value is not None
+    name = svg_utils.parse_font_family_list(value)[0]
+
+    svg_utils.replace_font_family(element, name, name)
+
+    assert element.get("style") == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("var(--face)", "var(--face)"),
+        ("ArialMT, var(--a, Times), serif", "'Arial', var(--a, Times), serif"),
+        ("env(face), ArialMT", "env(face), 'Arial'"),
+    ],
+)
+def test_replace_font_family_keeps_css_functions(value: str, expected: str) -> None:
+    element = ET.Element("text", {"style": f"font-family: {value}"})
+
+    svg_utils.replace_font_family(element, "ArialMT", "Arial")
+
+    assert element.get("style") == f"font-family: {expected}"
+
+
+def test_parse_font_family_list_skips_css_functions() -> None:
+    value = "var(--a, Times), ArialMT"
+
+    assert svg_utils.parse_font_family_list(value) == ["ArialMT"]
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        {"style": "font-family: var(--face), Arial"},
+        {"font-family": "var(--face), Arial"},
+    ],
+)
+def test_fallback_after_a_css_function_is_not_primary(
+    attributes: dict[str, str],
+) -> None:
+    svg = ET.Element("svg")
+    ET.SubElement(svg, "text", attributes)
+
+    assert svg_utils.find_elements_with_font_family(svg, "Arial") == []
+
+
+def test_set_style_after_an_apostrophe() -> None:
+    element = ET.Element("text", {"style": "font-family: Bob's; font-size: 12px"})
+
+    svg_utils.set_style(element, "font-size", "20px")
+
+    assert element.get("style") == "font-family: Bob's; font-size: 20px"

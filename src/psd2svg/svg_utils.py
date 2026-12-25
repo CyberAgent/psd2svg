@@ -11,6 +11,8 @@ from collections.abc import Iterator
 from re import Pattern
 from typing import Any, Optional, Sequence, SupportsFloat
 
+import tinycss2
+
 logger = logging.getLogger(__name__)
 
 NAMESPACE = "http://www.w3.org/2000/svg"
@@ -25,6 +27,196 @@ DEFAULT_NUMBER_DIGITS = 2
 # Elements that paint text inside <text>, and XHTML subtrees that paint none.
 _TEXT_CHILD_TAGS = frozenset({"tspan", "textPath", "a"})
 _UNRENDERED_XHTML_TAGS = frozenset({"head", "script", "style", "template", "title"})
+
+# Generic font family keywords, whose face the renderer chooses.
+GENERIC_FONT_FAMILIES = frozenset(
+    {
+        "-apple-system",
+        "blinkmacsystemfont",
+        "cursive",
+        "emoji",
+        "fangsong",
+        "fantasy",
+        "math",
+        "monospace",
+        "sans-serif",
+        "serif",
+        "system-ui",
+        "ui-monospace",
+        "ui-rounded",
+        "ui-sans-serif",
+        "ui-serif",
+    }
+)
+
+# Keywords that mean something else when quoted.
+_UNQUOTED_FONT_FAMILIES = GENERIC_FONT_FAMILIES | {
+    "inherit",
+    "initial",
+    "revert",
+    "revert-layer",
+    "unset",
+}
+
+_SURROGATE_RE: Pattern[str] = re.compile("[\ud800-\udfff]")
+
+
+def _css_tokens(text: str) -> list[tuple[Any, str]]:
+    """Tokenize CSS into (token, source text) pairs.
+
+    The source is kept because tinycss2 does not serialize tokens as written.
+    """
+    # The preprocessing tinycss2 applies, so that its positions fit the text.
+    text = text.replace("\0", "\ufffd")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
+    tokens = tinycss2.parse_component_value_list(text)
+    lines = [0, *(match.end() for match in re.finditer("\n", text))]
+    starts = [lines[t.source_line - 1] + t.source_column - 1 for t in tokens]
+    ends = [*starts[1:], len(text)]
+    return [(t, text[i:j]) for t, i, j in zip(tokens, starts, ends)]
+
+
+def _is_literal(token: Any, value: str) -> bool:
+    return token.type == "literal" and token.value == value
+
+
+def _split_css(text: str, delimiter: str) -> list[list[tuple[Any, str]]]:
+    """Split at a delimiter, trimming the whitespace and comments of each part."""
+    parts: list[list[tuple[Any, str]]] = [[]]
+    for token, source in _css_tokens(text):
+        if _is_literal(token, delimiter):
+            parts.append([])
+        else:
+            parts[-1].append((token, source))
+    for part in parts:
+        while part and part[0][0].type in ("whitespace", "comment"):
+            del part[0]
+        while part and part[-1][0].type in ("whitespace", "comment"):
+            del part[-1]
+    return [part for part in parts if part]
+
+
+def _has_error(text: str) -> bool:
+    """Whether the text is not CSS, such as a bare name holding an apostrophe."""
+    return any(token.type == "error" for token, _ in _css_tokens(text))
+
+
+def _split_font_family_list(value: str) -> list[tuple[str, str]]:
+    """Split a CSS font-family list into (source text, family name) pairs.
+
+    The name is empty for an item holding a function such as var().
+    """
+    if _has_error(value):
+        # Take the names literally.
+        items = (item.strip() for item in value.split(","))
+        names = (item[1:-1] if _is_quoted(item) else item for item in items)
+        return [(name, name) for name in names if name]
+    pairs = []
+    for part in _split_css(value, ","):
+        if any(token.type == "function" for token, _ in part):
+            pairs.append(("".join(source for _, source in part), ""))
+            continue
+        if len(part) == 1 and part[0][0].type == "string":
+            token, source = part[0]
+            name = token.value
+        else:
+            words = [""]
+            for token, source in part:
+                if token.type in ("whitespace", "comment"):
+                    words.append("")
+                elif token.type == "ident":
+                    words[-1] += token.value
+                elif token.type == "dimension":
+                    # A name starting with a digit; the unit holds its escapes.
+                    words[-1] += token.representation + token.unit
+                else:
+                    words[-1] += source
+            source = name = " ".join(word for word in words if word)
+        # An escape can spell a surrogate, which cannot be encoded.
+        name = _SURROGATE_RE.sub("\ufffd", name)
+        if name:
+            pairs.append((source, name))
+    return pairs
+
+
+def _is_quoted(source: str) -> bool:
+    return len(source) > 1 and source[0] in "'\"" and source[-1] == source[0]
+
+
+def parse_font_family_list(value: str) -> list[str]:
+    """Split a CSS font-family list into family names."""
+    return [name for _, name in _split_font_family_list(value) if name]
+
+
+def _primary_font_family(value: str) -> str | None:
+    """Return the first item of a font-family list, empty if it is a function."""
+    pairs = _split_font_family_list(value)
+    return pairs[0][1] if pairs else None
+
+
+def _font_family_declaration(declaration: str) -> tuple[str, bool] | None:
+    """Return the value and priority of a font-family declaration."""
+    node = tinycss2.parse_one_declaration(declaration)
+    if node.type != "declaration" or node.lower_name != "font-family":
+        return None
+    pairs = _css_tokens(declaration)
+    start = next(i for i, (t, _) in enumerate(pairs) if _is_literal(t, ":")) + 1
+    end = len(pairs)
+    if node.important:
+        end = max(i for i, (t, _) in enumerate(pairs) if _is_literal(t, "!"))
+    return "".join(source for _, source in pairs[start:end]), node.important
+
+
+def get_font_family_value(style: str) -> str | None:
+    """Return the font-family list in effect in a style attribute."""
+    found = None
+    important = False
+    for declaration in _split_declarations(style):
+        parsed = _font_family_declaration(declaration)
+        if parsed and (parsed[1] or not important):
+            found, important = parsed
+    return found
+
+
+def quote_font_family(name: str) -> str:
+    """Return a family name as a CSS string."""
+    # resvg does not decode escapes, so pick a quote the name lacks.
+    quote = '"' if "'" in name else "'"
+    escaped = name.replace("\\", "\\\\").replace(quote, "\\" + quote)
+    for char in "\n\r\f":
+        escaped = escaped.replace(char, f"\\{ord(char):x} ")
+    return f"{quote}{escaped}{quote}"
+
+
+def _replace_in_font_family_list(value: str, old: str, new: str) -> str:
+    """Rename a family, quoting every name but the unquoted keywords.
+
+    A quoted name that stays is kept as written: unquoting 'serif' would turn a
+    font's name into a keyword.
+    """
+    items = []
+    for source, name in _split_font_family_list(value):
+        if name == old and new != old:
+            items.append(quote_font_family(new))
+        elif not name or _is_quoted(source):
+            items.append(source)
+        else:
+            items.append(format_font_family_list([name]))
+    return ", ".join(items)
+
+
+def format_font_family_list(families: Sequence[str]) -> str:
+    """Join family names into a CSS font-family list.
+
+    Names are quoted because an unquoted one must be a sequence of identifiers,
+    which rules out words such as the "3" of "Source Sans 3".
+    """
+    items = []
+    for name in families:
+        if name.lower() not in _UNQUOTED_FONT_FAMILIES:
+            name = quote_font_family(name)
+        items.append(name)
+    return ", ".join(items)
 
 
 def safe_utf8(text: str) -> str:
@@ -578,14 +770,11 @@ def add_style(node: ET.Element, key: str, value: Any) -> None:
 
 
 def _split_declarations(style: str) -> list[str]:
-    """Split a style attribute into its non-empty, whitespace-trimmed declarations.
-
-    Note:
-        Naive splitter: it assumes no declaration value contains a semicolon,
-        which holds for the styles psd2svg builds via styles_to_string(). A
-        data URI or a quoted family name with a semicolon would be split apart.
-    """
-    return [part.strip() for part in style.split(";") if part.strip()]
+    """Split a style attribute into its non-empty, trimmed declarations."""
+    if _has_error(style):
+        # An unclosed string would swallow every later declaration.
+        return [part.strip() for part in style.split(";") if part.strip()]
+    return ["".join(source for _, source in part) for part in _split_css(style, ";")]
 
 
 def _declaration_property(declaration: str) -> str:
@@ -593,6 +782,9 @@ def _declaration_property(declaration: str) -> str:
 
     CSS property names are case-insensitive, so comparisons use this form.
     """
+    node = tinycss2.parse_one_declaration(declaration)
+    if node.type == "declaration":
+        return str(node.lower_name)
     return declaration.split(":", 1)[0].strip().lower()
 
 
@@ -1983,7 +2175,7 @@ def extract_font_families(svg: ET.Element) -> set[str]:
 
     Note:
         - Extracts ALL fonts from comma-separated font-family lists
-        - Strips quotes from font family names
+        - Unquotes font family names
         - Searches both font-family attributes and CSS style attributes
 
     Example:
@@ -2003,24 +2195,12 @@ def extract_font_families(svg: ET.Element) -> set[str]:
         # Check font-family attribute
         font_family = elem.get("font-family")
         if font_family:
-            # Parse comma-separated list, extract all fonts, strip quotes
-            for font in font_family.split(","):
-                font_name = font.strip().strip("'\"")
-                if font_name:
-                    font_families.add(font_name)
+            font_families.update(parse_font_family_list(font_family))
 
         # Also check style attribute for font-family
-        style = elem.get("style")
-        if style and "font-family" in style:
-            # Parse style attribute (simple approach)
-            for part in style.split(";"):
-                if "font-family" in part and ":" in part:
-                    value = part.split(":", 1)[1].strip()
-                    # Parse comma-separated list, extract all fonts
-                    for font in value.split(","):
-                        font_name = font.strip().strip("'\"")
-                        if font_name:
-                            font_families.add(font_name)
+        value = get_font_family_value(elem.get("style", ""))
+        if value:
+            font_families.update(parse_font_family_list(value))
 
     return font_families
 
@@ -2120,20 +2300,15 @@ def _element_uses_font_family(
         # Check direct font-family attribute
         elem_font_family = current.get("font-family")
         if elem_font_family:
-            clean_family = elem_font_family.strip("'\"").split(",")[0].strip("'\"")
-            return clean_family.lower() == target_font
+            primary = _primary_font_family(elem_font_family)
+            return primary is not None and primary.lower() == target_font
 
         # Check style attribute for font-family
-        style = current.get("style")
-        if style and "font-family:" in style:
-            match = re.search(r"font-family:\s*([^;]+)", style)
-            if match:
-                font_family_value = match.group(1).strip()
-                families = [
-                    f.strip().strip("'\"") for f in font_family_value.split(",")
-                ]
-                if families:
-                    return families[0].lower() == target_font
+        value = get_font_family_value(current.get("style", ""))
+        if value:
+            primary = _primary_font_family(value)
+            if primary is not None:
+                return primary.lower() == target_font
 
         # If not checking inheritance, stop here
         if not include_inherited:
@@ -2361,10 +2536,10 @@ def replace_font_family(
 
     Example:
         Before: <text font-family="ArialMT">Hello</text>
-        After:  <text font-family="Arial">Hello</text>
+        After:  <text font-family="'Arial'">Hello</text>
 
-        Before: <text font-family="ArialMT, Helvetica">Hello</text>
-        After:  <text font-family="Arial, Helvetica">Hello</text>
+        Before: <text font-family="ArialMT, sans-serif">Hello</text>
+        After:  <text font-family="'Arial', sans-serif">Hello</text>
 
         Before: <text style="font-family: ArialMT">Hello</text>
         After:  <text style="font-family: 'Arial'">Hello</text>
@@ -2372,44 +2547,35 @@ def replace_font_family(
     Note:
         - Replaces first occurrence of old_font_family in comma-separated list
         - If old_font_family not found, does nothing
-        - For font-family attributes: no quotes (attribute delimiter is sufficient)
-        - For style attributes: quotes font names for CSS compliance
+        - Quotes every family name except generic keywords
         - Updates font-family attribute with higher priority than style
     """
     # Check font-family attribute first (higher priority)
     existing_font_family = element.get("font-family")
     if existing_font_family:
-        # Parse existing font families
-        families = [f.strip().strip("'\"") for f in existing_font_family.split(",")]
-        # Replace old font with new font
-        if old_font_family in families:
-            families = [
-                new_font_family if f == old_font_family else f for f in families
-            ]
-            # No quotes for SVG attributes (attribute delimiter is sufficient)
-            element.set("font-family", ", ".join(families))
+        if old_font_family in parse_font_family_list(existing_font_family):
+            element.set(
+                "font-family",
+                _replace_in_font_family_list(
+                    existing_font_family, old_font_family, new_font_family
+                ),
+            )
         return  # Attribute has priority, don't check style
 
     # Check style attribute for font-family
-    style = element.get("style")
-    if style and "font-family:" in style:
-
-        def replace_in_style(match: re.Match[str]) -> str:
-            font_family_value = match.group(1).strip()
-            # Parse existing font families
-            families = [f.strip().strip("'\"") for f in font_family_value.split(",")]
-            # Replace old font with new font
-            if old_font_family in families:
-                families = [
-                    new_font_family if f == old_font_family else f for f in families
-                ]
-            # Quote all families for CSS compliance
-            return "font-family: " + ", ".join(f"'{f}'" for f in families)
-
-        # Replace font-family in style attribute
-        updated_style = re.sub(r"font-family:\s*([^;]+)", replace_in_style, style)
-        if updated_style != style:
-            element.set("style", updated_style)
+    declarations = _split_declarations(element.get("style", ""))
+    changed = False
+    for index, declaration in enumerate(declarations):
+        parsed = _font_family_declaration(declaration)
+        if not parsed or old_font_family not in parse_font_family_list(parsed[0]):
+            continue
+        value, important = parsed
+        families = _replace_in_font_family_list(value, old_font_family, new_font_family)
+        priority = " !important" if important else ""
+        declarations[index] = f"font-family: {families}{priority}"
+        changed = True
+    if changed:
+        element.set("style", "; ".join(declarations))
 
 
 def insert_or_update_style_element(svg: ET.Element, css_content: str) -> None:

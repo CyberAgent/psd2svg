@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Thai, Devanagari and accented text could render as missing-glyph boxes.
 - **Font matching counts text after a child element towards the parent's font** (#598)
 - **Remove all Unicode noncharacters from U+FDD0 to U+FDEF in SVG text** (#601)
+- **Quote `font-family` names in SVG output** (#597)
+  - Chromium ignored names such as `Source Sans 3` and painted its default font.
+
+### Dependencies
+
+- **`tinycss2` is now required**, to parse CSS font declarations (#597)
 
 ## [0.16.0] - 2026-12-23
 
