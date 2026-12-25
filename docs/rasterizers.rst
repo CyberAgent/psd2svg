@@ -300,6 +300,21 @@ A failed render, or a crashed or disconnected browser, is discarded and the next
 call launches a fresh browser. Discarding a wedged browser can take up to 30
 seconds. Call ``restart()`` between rasterizations to recycle the browser; calling it while another call is in flight is unsupported.
 
+Font Fallback Check
+~~~~~~~~~~~~~~~~~~~
+
+A valid ``font-family`` does not guarantee that Chromium paints with that font.
+``check_fonts=True`` reports ``font-fallback`` (see :doc:`limitations`) in
+``rasterizer.diagnostics``, and ``SVGDocument.rasterize()`` copies the entries to
+``document.diagnostics``:
+
+.. code-block:: python
+
+   with PlaywrightRasterizer(check_fonts=True) as rasterizer:
+       image = rasterizer.from_file('input.svg')
+       for diagnostic in rasterizer.diagnostics:
+           print(diagnostic.message)
+
 With SVGDocument
 ~~~~~~~~~~~~~~~~
 

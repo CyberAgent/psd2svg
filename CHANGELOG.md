@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Python 3.15 support** (#587)
   - `requires-python` is now `>=3.11,<4.0`.
+- **Opt-in font fallback check in Chromium** (#589)
+  - `PlaywrightRasterizer(check_fonts=True)` reports `font-fallback` diagnostics.
 
 ## [0.16.0] - 2026-12-23
 

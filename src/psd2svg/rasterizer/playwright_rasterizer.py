@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal, Union
 from PIL import Image
 
 from .base_rasterizer import BaseRasterizer
+from .chromium_font_check import check_fonts as find_font_fallbacks
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Playwright, ViewportSize
@@ -152,6 +153,7 @@ class PlaywrightRasterizer(BaseRasterizer):
         launch_kwargs: dict[str, Any] | None = None,
         timeout: float | None = None,
         max_output_pixels: int | None = None,
+        check_fonts: bool = False,
     ) -> None:
         """Initialize the Playwright rasterizer.
 
@@ -171,14 +173,18 @@ class PlaywrightRasterizer(BaseRasterizer):
                 ``launch()``, for example ``timeout`` or ``env``. ``args`` is
                 set by ``launch_args``, and ``headless`` is always True.
             timeout: Timeout in milliseconds for loading and screenshotting a
-                page. ``None`` keeps Playwright's default (30 s).
+                page. ``None`` keeps Playwright's default (30 s). The
+                ``check_fonts`` queries are not bounded by it.
             max_output_pixels: Largest output, in pixels, that a document may
                 render to at ``dpi``; larger ones raise ``ValueError``. 0
                 disables the cap. ``None`` uses ``PSD2SVG_MAX_OUTPUT_PIXELS``
                 (default 2**28).
+            check_fonts: Report text painted with a fallback face as
+                ``font-fallback`` entries in ``diagnostics``. Chromium only.
 
         Raises:
-            ValueError: If ``launch_kwargs`` contains ``args`` or ``headless``.
+            ValueError: If ``launch_kwargs`` contains ``args`` or ``headless``, or
+                ``check_fonts`` is set for a browser other than Chromium.
         """
         self.dpi = dpi
         self.browser_type = browser_type
@@ -190,6 +196,9 @@ class PlaywrightRasterizer(BaseRasterizer):
         self._browser: Browser | None = None
         self._executor: Any = None  # ThreadPoolExecutor if running in event loop
         self._in_event_loop = False
+        self.check_fonts = check_fonts
+        if check_fonts and browser_type != "chromium":
+            raise ValueError("check_fonts requires browser_type='chromium'")
         if launch_kwargs and {"args", "headless"} & launch_kwargs.keys():
             raise ValueError(
                 "launch_kwargs must not contain 'args' or 'headless'; "
@@ -288,6 +297,7 @@ class PlaywrightRasterizer(BaseRasterizer):
             ImportError: If Playwright is not installed.
             ValueError: If the SVG content is invalid.
         """
+        self._diagnostics = []
         self._ensure_browser()
 
         # If running in event loop, delegate to thread executor
@@ -402,6 +412,13 @@ class PlaywrightRasterizer(BaseRasterizer):
                 pil_image = pil_image.convert("RGBA")
 
             result = self._composite_background(pil_image)
+
+            if self.check_fonts:
+                try:
+                    self._diagnostics = find_font_fallbacks(page)
+                except Exception:
+                    logger.warning("Font check failed", exc_info=True)
+
             failed = False
             return result
 

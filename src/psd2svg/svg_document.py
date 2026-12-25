@@ -492,7 +492,11 @@ class SVGDocument:
             use_data_uri_for_fonts=use_data_uri_for_fonts,
         )
         svg_str = svg_utils.tostring(svg, indent="")
-        return rasterizer.from_string(svg_str)
+        image = rasterizer.from_string(svg_str)
+        for diagnostic in rasterizer.diagnostics:
+            if self._collector.add(diagnostic):
+                self.diagnostics.append(diagnostic)
+        return image
 
     def export(
         self,
