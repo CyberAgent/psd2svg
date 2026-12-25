@@ -757,9 +757,8 @@ class SVGDocument:
 
         Returns:
             Tuple of (matching_elements, charset_codepoints, subset_codepoints).
-            charset_codepoints covers the text as written and selects the font.
-            subset_codepoints also covers the uppercase forms that all-caps and
-            small-caps paint.
+            charset_codepoints covers the base characters and selects the font.
+            subset_codepoints covers everything the renderer may paint.
         """
         # Step 1: Find elements using this font
         matching_elements = svg_utils.find_elements_with_font_family(svg, font_name)
@@ -768,12 +767,12 @@ class SVGDocument:
 
         # Step 2: Extract characters from these elements
         chars_for_font: set[str] = set()
-        uppercase_chars: set[str] = set()
+        subset_chars: set[str] = set()
         for element in matching_elements:
             text_content = svg_utils.extract_text_characters(element)
             if text_content:
                 chars_for_font.update(text_content)
-                uppercase_chars.update(text_content.upper())
+            subset_chars.update(svg_utils.extract_subset_characters(element))
 
         # Step 3: Convert to codepoints
         charset_codepoints = font_utils.create_charset_codepoints(chars_for_font)
@@ -784,7 +783,7 @@ class SVGDocument:
             )
 
         subset_codepoints = charset_codepoints | font_utils.create_charset_codepoints(
-            uppercase_chars
+            subset_chars
         )
         return matching_elements, charset_codepoints, subset_codepoints
 

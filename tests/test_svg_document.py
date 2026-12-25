@@ -324,6 +324,43 @@ class TestSubsetUppercaseGlyphs:
         assert requested == [{ord("a"), ord("ß")}]
         assert subset == {ord(char) for char in "aßAS"}
 
+    @pytest.mark.parametrize(
+        ("text", "painted"),
+        [
+            # Thai and Devanagari marks
+            ("ที่", "ที่"),
+            ("क्षि", "क्षि"),
+            # Vowels the shaper splits: Thai, Lao, Khmer
+            ("\u0e33", "\u0e33\u0e4d\u0e32"),
+            ("\u0eb3", "\u0eb3\u0ecd\u0eb2"),
+            ("\u1780\u17c4", "\u1780\u17c4\u17c1"),
+            # Compositions of two starters: Bengali, Hangul
+            ("\u09c7\u09be", "\u09c7\u09be\u09cb"),
+            ("\u1100\u1161\u11a8", "\u1100\u1161\u11a8\uac00\uac01"),
+            # Ideographic variation sequence
+            ("葛\U000e0100", "葛\U000e0100"),
+            # Zero width joiner
+            ("a\u200db", "a\u200dbAB"),
+            # Decomposed text that a shaper composes, one mark at a time
+            ("e\u0302\u0301", "e\u0302\u0301\u00ea\u1ebfE\u00ca\u1ebe"),
+            # Precomposed text that a shaper decomposes
+            ("\u01f5", "\u01f5g\u0301\u01f4G"),
+            # Text that looks like an entity is painted literally
+            ("&amp;lt;", "&lt;LT<"),
+        ],
+    )
+    def test_subset_covers_shaped_forms(
+        self, tmp_path: Path, text: str, painted: str
+    ) -> None:
+        """The subset holds what the shaper can ask for, beyond the matched text."""
+        path = tmp_path / "probe.ttf"
+        literal = text.replace("&amp;", "&")
+        self._build_font(path, "".join(sorted(set(painted + literal + "z"))))
+
+        _, subset = self._embed(path, f'<text font-family="Probe-A">{text}</text>')
+
+        assert subset == {ord(char) for char in painted}
+
     def test_names_sharing_a_face_merge_uppercase_forms(self, tmp_path: Path) -> None:
         """Two names for one face share a subset that serves both."""
         path = tmp_path / "probe.ttf"

@@ -2216,6 +2216,49 @@ def extract_text_characters(element: ET.Element) -> str:
     return result
 
 
+# Characters HarfBuzz requests for vowels that Unicode does not decompose.
+_SHAPER_PARTS = {
+    "\u0e33": "\u0e4d\u0e32",  # Thai sara am
+    "\u0eb3": "\u0ecd\u0eb2",  # Lao vowel am
+    **dict.fromkeys("\u17be\u17bf\u17c0\u17c4\u17c5", "\u17c1"),  # Khmer
+}
+
+
+def extract_subset_characters(element: ET.Element) -> set[str]:
+    """Extract the characters a subset font needs to paint an element's text.
+
+    Unlike :func:`extract_text_characters`, which selects a font, this keeps
+    combining marks, variation selectors and joiners. It adds the uppercase
+    forms that all-caps and small-caps paint, and the decomposed and composed
+    forms that a shaper may substitute.
+
+    Args:
+        element: XML element to extract text and tail from.
+
+    Returns:
+        Set of characters, without control characters.
+    """
+    text = (element.text or "") + (element.tail or "")
+    text = "".join(char for char in text if unicodedata.category(char) != "Cc")
+
+    characters: set[str] = set()
+    for form in (text, text.upper()):
+        decomposed = unicodedata.normalize("NFD", form)
+        characters.update(form, decomposed)
+        for char in form:
+            characters.update(_SHAPER_PARTS.get(char, ""))
+        # Shapers compose one mark at a time, so keep each intermediate glyph.
+        cluster = ""
+        for char in decomposed:
+            cluster = unicodedata.normalize("NFC", cluster + char)
+            characters.update(cluster)
+            starters = [
+                i for i, c in enumerate(cluster) if not unicodedata.combining(c)
+            ]
+            cluster = cluster[starters[-1] if starters else 0 :]
+    return characters
+
+
 def replace_font_family(
     element: ET.Element, old_font_family: str, new_font_family: str
 ) -> None:
