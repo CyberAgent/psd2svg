@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Repeated warning diagnostics are logged as one line per code** (#PR)
+- **Repeated warning diagnostics are logged as one line per code** (#600)
   - Each occurrence is logged at `DEBUG`; `SVGDocument.diagnostics` is unchanged.
 
 ### Fixed
