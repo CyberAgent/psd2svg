@@ -2190,11 +2190,12 @@ class TestSafeUtf8:
         assert "\udfff" not in result
 
     def test_filters_non_characters(self) -> None:
-        """Test that non-characters (0xFDD0-0xFDDF, 0xFFFE-0xFFFF) are filtered."""
+        """Test that non-characters (0xFDD0-0xFDEF, 0xFFFE-0xFFFF) are filtered."""
         # Test non-character range
         text = "Before\ufdd0After"  # Start of non-character range
         result = svg_utils.safe_utf8(text)
         assert "\ufdd0" not in result
+        assert svg_utils.safe_utf8("\ufdef\ufdf0") == " \ufdf0"
 
         text = "Before\ufffe After"  # U+FFFE
         result = svg_utils.safe_utf8(text)

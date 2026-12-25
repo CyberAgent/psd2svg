@@ -17,7 +17,7 @@ NAMESPACE = "http://www.w3.org/2000/svg"
 XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
 
 ILLEGAL_XML_RE: Pattern[str] = re.compile(
-    "[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff\ufdd0-\ufddf\ufffe-\uffff]"
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff\ufdd0-\ufdef\ufffe-\uffff]"
 )
 
 DEFAULT_NUMBER_DIGITS = 2
@@ -40,7 +40,7 @@ def safe_utf8(text: str) -> str:
           Exception: TAB (0x09), LF (0x0A) are preserved
         - C1 controls (0x7F-0x9F): DEL and C1 control block including NEL (0x85)
         - UTF-16 surrogates (0xD800-0xDFFF): Illegal in UTF-8/XML
-        - Non-characters (0xFDD0-0xFDDF, 0xFFFE-0xFFFF): Illegal in XML
+        - Non-characters (0xFDD0-0xFDEF, 0xFFFE-0xFFFF): Illegal in XML
 
     Characters preserved:
         - TAB (0x09): Horizontal spacing
