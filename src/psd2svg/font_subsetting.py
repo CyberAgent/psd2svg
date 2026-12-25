@@ -247,7 +247,7 @@ def _extract_font_family(element: ET.Element) -> str | None:
     # Try style attribute first
     style = element.get("style", "")
     if style:
-        match = re.search(r"font-family:\s*([^;]+)", style)
+        match = re.search(r"font-family:([^;]+)", style)
         if match:
             families = svg_utils.parse_font_family_list(match.group(1))
             # Return last font (the embedded one in fallback chain)

@@ -56,18 +56,27 @@ _UNQUOTED_FONT_FAMILIES = GENERIC_FONT_FAMILIES | {
     "unset",
 }
 
+# CSS whitespace, narrower than Python's: a no-break space is part of a name.
+_CSS_SPACE = " \t\r\n\f"
+# What ends a hexadecimal escape.
+_CSS_ESCAPE_END = r"(?:\r\n|[ \t\r\n\f])?"
+
 # Strings and escapes are consumed whole, so what they hold is never a priority.
 _PRIORITY_RE: Pattern[str] = re.compile(
-    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\\.|(?P<priority>!\s*important\s*$)""",
+    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\\."""
+    r"|(?P<priority>![ \t\r\n\f]*important[ \t\r\n\f]*$)",
     re.IGNORECASE | re.DOTALL,
 )
 
 # A CSS escape: up to six hex digits and one optional space, or any character.
-_CSS_ESCAPE_RE: Pattern[str] = re.compile(r"\\(?:([0-9a-fA-F]{1,6})\s?|(.))", re.DOTALL)
+_CSS_ESCAPE_RE: Pattern[str] = re.compile(
+    rf"\\(?:([0-9a-fA-F]{{1,6}}){_CSS_ESCAPE_END}|(.))", re.DOTALL
+)
 
 # Whitespace between unquoted identifiers, which reads as one space.
 _IDENTIFIER_GAP_RE: Pattern[str] = re.compile(
-    r"(?P<escape>\\(?:[0-9a-fA-F]{1,6}\s?|.))|\s+", re.DOTALL
+    rf"(?P<escape>\\(?:[0-9a-fA-F]{{1,6}}{_CSS_ESCAPE_END}|.))|[ \t\r\n\f]+",
+    re.DOTALL,
 )
 
 _FONT_FAMILY_ITEM_RE: Pattern[str] = re.compile(
@@ -100,7 +109,7 @@ def _split_font_family_list(value: str) -> list[tuple[str, str]]:
     """Split a CSS font-family list into (token as written, family name) pairs."""
     pairs = []
     for item in _FONT_FAMILY_ITEM_RE.findall(_split_priority(value)[0]):
-        token = item.strip()
+        token = item.strip(_CSS_SPACE)
         if _is_quoted(token):
             name = token[1:-1]
         else:
@@ -2144,7 +2153,7 @@ def extract_font_families(svg: ET.Element) -> set[str]:
             # Parse style attribute (simple approach)
             for part in style.split(";"):
                 if "font-family" in part and ":" in part:
-                    value = part.split(":", 1)[1].strip()
+                    value = part.split(":", 1)[1]
                     font_families.update(parse_font_family_list(value))
 
     return font_families
@@ -2251,7 +2260,7 @@ def _element_uses_font_family(
         # Check style attribute for font-family
         style = current.get("style")
         if style and "font-family:" in style:
-            match = re.search(r"font-family:\s*([^;]+)", style)
+            match = re.search(r"font-family:([^;]+)", style)
             if match:
                 families = parse_font_family_list(match.group(1))
                 if families:
@@ -2519,7 +2528,7 @@ def replace_font_family(
             )
 
         # Replace font-family in style attribute
-        updated_style = re.sub(r"font-family:\s*([^;]+)", replace_in_style, style)
+        updated_style = re.sub(r"font-family:([^;]+)", replace_in_style, style)
         if updated_style != style:
             element.set("style", updated_style)
 

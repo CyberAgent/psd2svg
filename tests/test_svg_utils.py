@@ -2329,6 +2329,10 @@ def test_font_family_list_round_trip(families: list[str], expected: str) -> None
         (r"Probe\,Font, serif", ["Probe,Font", "serif"]),
         ("Probe  \t Font", ["Probe Font"]),
         ("'Probe  Font'", ["Probe  Font"]),
+        ("Probe\u00a0Font", ["Probe\u00a0Font"]),
+        ("\u00a0Probe", ["\u00a0Probe"]),
+        ("\\41\u00a0B", ["A\u00a0B"]),
+        ("\\41\r\nB", ["AB"]),
     ],
 )
 def test_parse_font_family_list(value: str, expected: list[str]) -> None:
