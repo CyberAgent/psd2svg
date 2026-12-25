@@ -2426,6 +2426,22 @@ def test_parse_font_family_list_skips_css_functions() -> None:
     assert svg_utils.parse_font_family_list(value) == ["ArialMT"]
 
 
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        {"style": "font-family: var(--face), Arial"},
+        {"font-family": "var(--face), Arial"},
+    ],
+)
+def test_fallback_after_a_css_function_is_not_primary(
+    attributes: dict[str, str],
+) -> None:
+    svg = ET.Element("svg")
+    ET.SubElement(svg, "text", attributes)
+
+    assert svg_utils.find_elements_with_font_family(svg, "Arial") == []
+
+
 def test_set_style_after_an_apostrophe() -> None:
     element = ET.Element("text", {"style": "font-family: Bob's; font-size: 12px"})
 

@@ -148,6 +148,12 @@ def parse_font_family_list(value: str) -> list[str]:
     return [name for _, name in _split_font_family_list(value) if name]
 
 
+def _primary_font_family(value: str) -> str | None:
+    """Return the first item of a font-family list, empty if it is a function."""
+    pairs = _split_font_family_list(value)
+    return pairs[0][1] if pairs else None
+
+
 def _font_family_declaration(declaration: str) -> tuple[str, bool] | None:
     """Return the value and priority of a font-family declaration."""
     node = tinycss2.parse_one_declaration(declaration)
@@ -2294,15 +2300,15 @@ def _element_uses_font_family(
         # Check direct font-family attribute
         elem_font_family = current.get("font-family")
         if elem_font_family:
-            families = parse_font_family_list(elem_font_family)
-            return bool(families) and families[0].lower() == target_font
+            primary = _primary_font_family(elem_font_family)
+            return primary is not None and primary.lower() == target_font
 
         # Check style attribute for font-family
         value = get_font_family_value(current.get("style", ""))
         if value:
-            families = parse_font_family_list(value)
-            if families:
-                return families[0].lower() == target_font
+            primary = _primary_font_family(value)
+            if primary is not None:
+                return primary.lower() == target_font
 
         # If not checking inheritance, stop here
         if not include_inherited:
