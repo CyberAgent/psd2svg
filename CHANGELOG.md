@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Subset fonts keep the uppercase glyphs for all-caps and small-caps text** (#PR)
+- **Subset fonts keep the uppercase glyphs for all-caps and small-caps text** (#593)
   - Chromium painted those letters with a fallback font.
 
 ## [0.16.0] - 2026-12-23
