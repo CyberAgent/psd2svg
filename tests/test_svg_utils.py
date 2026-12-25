@@ -2331,6 +2331,9 @@ def test_font_family_list_round_trip(families: list[str], expected: str) -> None
         ("Probe\\ ", ["Probe "]),
         ("Bob's Font", ["Bob's Font"]),
         ("3270Narrow, A-OTF 3", ["3270Narrow", "A-OTF 3"]),
+        ("'Arial', Bob's", ["Arial", "Bob's"]),
+        ("'Bob's'", ["Bob's"]),
+        (r"3270\ Narrow", ["3270 Narrow"]),
         (r"Probe\,Font, serif", ["Probe,Font", "serif"]),
         ("Probe  \t Font", ["Probe Font"]),
         ("'Probe  Font'", ["Probe  Font"]),
@@ -2399,3 +2402,11 @@ def test_replace_font_family_in_style_declarations(style: str, expected: str) ->
     svg_utils.replace_font_family(element, name, name)
 
     assert element.get("style") == expected
+
+
+def test_set_style_after_an_apostrophe() -> None:
+    element = ET.Element("text", {"style": "font-family: Bob's; font-size: 12px"})
+
+    svg_utils.set_style(element, "font-size", "20px")
+
+    assert element.get("style") == "font-family: Bob's; font-size: 20px"

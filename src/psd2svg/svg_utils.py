@@ -96,11 +96,17 @@ def _split_css(text: str, delimiter: str) -> list[list[tuple[Any, str]]]:
     return [part for part in parts if part]
 
 
+def _has_error(text: str) -> bool:
+    """Whether the text is not CSS, such as a bare name holding an apostrophe."""
+    return any(token.type == "error" for token, _ in _css_tokens(text))
+
+
 def _split_font_family_list(value: str) -> list[tuple[str, str]]:
     """Split a CSS font-family list into (source text, family name) pairs."""
-    if any(token.type == "error" for token, _ in _css_tokens(value)):
-        # Not CSS, such as a bare name holding an apostrophe: take it literally.
-        names = (name.strip() for name in value.split(","))
+    if _has_error(value):
+        # Take the names literally.
+        items = (item.strip() for item in value.split(","))
+        names = (item[1:-1] if _is_quoted(item) else item for item in items)
         return [(name, name) for name in names if name]
     pairs = []
     for part in _split_css(value, ","):
@@ -112,8 +118,13 @@ def _split_font_family_list(value: str) -> list[tuple[str, str]]:
             for token, source in part:
                 if token.type in ("whitespace", "comment"):
                     words.append("")
+                elif token.type == "ident":
+                    words[-1] += token.value
+                elif token.type == "dimension":
+                    # A name starting with a digit; the unit holds its escapes.
+                    words[-1] += token.representation + token.unit
                 else:
-                    words[-1] += token.value if token.type == "ident" else source
+                    words[-1] += source
             source = name = " ".join(word for word in words if word)
         # An escape can spell a surrogate, which cannot be encoded.
         name = _SURROGATE_RE.sub("\ufffd", name)
@@ -748,6 +759,9 @@ def add_style(node: ET.Element, key: str, value: Any) -> None:
 
 def _split_declarations(style: str) -> list[str]:
     """Split a style attribute into its non-empty, trimmed declarations."""
+    if _has_error(style):
+        # An unclosed string would swallow every later declaration.
+        return [part.strip() for part in style.split(";") if part.strip()]
     return ["".join(source for _, source in part) for part in _split_css(style, ";")]
 
 

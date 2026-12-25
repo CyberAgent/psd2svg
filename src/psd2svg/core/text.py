@@ -2419,7 +2419,7 @@ class TextConverter(ConverterProtocol):
         if strut is not None:
             postscript_name = text_setting.get_postscript_name(strut.style.font)
             if postscript_name:
-                styles["font-family"] = f"'{postscript_name}'"
+                styles["font-family"] = svg_utils.quote_font_family(postscript_name)
             strut_font_size = self._foreign_object_font_size(strut, text_setting)
             if strut_font_size > 0:
                 styles["font-size"] = svg_utils.num2str_with_unit(strut_font_size)
@@ -2608,7 +2608,7 @@ class TextConverter(ConverterProtocol):
 
         # Font family - use PostScript name directly
         if postscript_name:
-            styles["font-family"] = f"'{postscript_name}'"
+            styles["font-family"] = svg_utils.quote_font_family(postscript_name)
 
         # Font size, superscript and subscript reduction included. A size of
         # zero is stated rather than left out: the span draws nothing in
