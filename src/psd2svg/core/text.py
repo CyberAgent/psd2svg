@@ -879,8 +879,9 @@ def _isolate_trailing_letter_spacing(
         preceding = text[-length - 1]
     if _shapes_with_next(preceding, text[-length:]):
         return
+    families = svg_utils.parse_font_family_list(span_node.get("font-family", ""))
     if length < len(text) and _has_font_kerning_pair(
-        span_node.get("font-family", ""), preceding, text[-length:]
+        families[0] if families else "", preceding, text[-length:]
     ):
         return
 
@@ -1826,7 +1827,9 @@ class TextConverter(ConverterProtocol):
                 "tspan",
                 text=span.text.strip("\r"),  # Remove carriage return characters
                 font_size=scaled_font_size,
-                font_family=postscript_name,  # Store PostScript name directly
+                font_family=svg_utils.quote_font_family(postscript_name)
+                if postscript_name
+                else None,
                 font_style="italic"
                 if style.faux_italic
                 else None,  # Only for faux italic
