@@ -98,8 +98,9 @@ def _split_css(text: str, delimiter: str) -> list[list[tuple[Any, str]]]:
 
 def _has_error(text: str) -> bool:
     """Whether a broken string or URL swallows text, as after a bare apostrophe."""
+    swallowing = ("bad-string", "eof-in-string", "eof-in-url")
     return any(
-        token.type == "error" and token.kind not in (")", "]", "}")
+        token.type == "error" and token.kind in swallowing
         for token, _ in _css_tokens(text)
     )
 

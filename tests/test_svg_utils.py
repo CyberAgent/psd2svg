@@ -2460,9 +2460,9 @@ def test_replace_font_family_keeps_literal_apostrophes(value: str) -> None:
     assert families[0] == "'Arial'"
 
 
-@pytest.mark.parametrize("closer", [")", "]", "}"])
-def test_set_style_after_an_unmatched_closer(closer: str) -> None:
-    style = f"fill: {closer}; font-family: 'No;Such'; font-size: 12px"
+@pytest.mark.parametrize("fill", [")", "]", "}", "url(a b)"])
+def test_set_style_after_a_recoverable_error(fill: str) -> None:
+    style = f"fill: {fill}; font-family: 'No;Such'; font-size: 12px"
     element = ET.Element("text", {"style": style})
 
     svg_utils.set_style(element, "font-size", "20px")
