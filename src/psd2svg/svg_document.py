@@ -864,10 +864,9 @@ class SVGDocument:
                     f"Font '{ps_name}' not in static mapping. "
                     "Preserving PostScript name in SVG."
                 )
-                continue
 
             # Get family name
-            family_name = resolved_font.family
+            family_name = resolved_font.family if resolved_font else ps_name
 
             # Find all elements with this PostScript name (direct declarations only)
             elements_with_font = svg_utils.find_elements_with_font_family(
@@ -875,12 +874,7 @@ class SVGDocument:
             )
 
             if not elements_with_font:
-                # This shouldn't happen since extract_font_families() found it
-                logger.warning(
-                    f"Font '{ps_name}' was extracted from SVG tree but no elements "
-                    "found with this font-family. This indicates an inconsistency."
-                )
-                continue
+                continue  # Named only as a fallback.
 
             # Log resolution
             if family_name != ps_name:
@@ -888,12 +882,12 @@ class SVGDocument:
 
             # Update all elements with this font
             for element in elements_with_font:
-                # Replace PostScript name with CSS family name
-                if family_name != ps_name:
-                    svg_utils.replace_font_family(element, ps_name, family_name)
+                # Replace PostScript name with the quoted CSS family name
+                svg_utils.replace_font_family(element, ps_name, family_name)
 
                 # Set weight and style attributes
-                self._update_element_font_attributes(element, resolved_font)
+                if resolved_font:
+                    self._update_element_font_attributes(element, resolved_font)
 
     def _resolve_and_collect_fonts(
         self, svg: ET.Element
@@ -962,6 +956,8 @@ class SVGDocument:
                     severity=Severity.WARNING,
                     font=ps_name,
                 )
+                for element in matching_elements:
+                    svg_utils.replace_font_family(element, ps_name, ps_name)
                 continue
 
             if resolved_font.substituted:
@@ -986,9 +982,8 @@ class SVGDocument:
 
             # Step 3: Update font-family attributes and set weight/style
             for element in matching_elements:
-                # Replace PostScript name with CSS family name (if different)
-                if family_name != ps_name:
-                    svg_utils.replace_font_family(element, ps_name, family_name)
+                # Replace PostScript name with the quoted CSS family name
+                svg_utils.replace_font_family(element, ps_name, family_name)
 
                 # Set weight and style attributes using helper method
                 self._update_element_font_attributes(element, resolved_font)

@@ -16,7 +16,7 @@ from psd_tools.psd.descriptor import String as DescriptorString
 from psd_tools.psd.engine_data import Float, Integer
 from psd_tools.psd.engine_data import String as EngineString
 
-from psd2svg import Diagnostic, Severity, SVGDocument
+from psd2svg import Diagnostic, Severity, SVGDocument, svg_utils
 from psd2svg.core import text as text_module
 from psd2svg.core.converter import Converter
 from psd2svg.core.glyph_metrics import GLYPH_ADVANCES
@@ -6676,3 +6676,16 @@ def test_equal_size_saved_wraps_keep_empty_paragraph() -> None:
     expected = _ink_row_tops(psd.composite())
     assert np.diff(expected).tolist() == [32, 64, 32]
     assert np.diff(actual) == pytest.approx(np.diff(expected), abs=1)
+
+
+def test_postscript_name_with_css_syntax_is_quoted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = r"Foo(TT)\Bar/*  x"
+    monkeypatch.setattr(TypeSetting, "get_postscript_name", lambda *_: name)
+
+    svg = convert_psd_to_svg("texts/style-tsume.psd")
+
+    values = [n.get("font-family") for n in svg.iter() if n.get("font-family")]
+    assert values
+    assert all(svg_utils.parse_font_family_list(v or "") == [name] for v in values)

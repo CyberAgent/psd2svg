@@ -1777,3 +1777,27 @@ class TestAppendCss:
         # Read file and verify CSS is present
         svg_content = output_file.read_text()
         assert "text { color: green; }" in svg_content
+
+
+@pytest.mark.parametrize("embed_fonts", [False, True])
+def test_unresolved_font_family_is_quoted(
+    monkeypatch: pytest.MonkeyPatch, embed_fonts: bool
+) -> None:
+    monkeypatch.setattr(FontInfo, "lookup_static", lambda *args, **kwargs: None)
+    monkeypatch.setattr(FontInfo, "resolve", lambda *args, **kwargs: None)
+    svg = svg_utils.fromstring('<svg><text font-family="Probe 3">a</text></svg>')
+    document = SVGDocument(svg=svg, images={})
+
+    assert "font-family=\"'Probe 3'\"" in document.tostring(embed_fonts=embed_fonts)
+
+
+def test_fallback_font_family_logs_no_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    svg = svg_utils.fromstring(
+        '<svg><text font-family="ArialMT, sans-serif">a</text></svg>'
+    )
+    result = SVGDocument(svg=svg, images={}).tostring()
+
+    assert "font-family=\"'Arial', sans-serif\"" in result
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]

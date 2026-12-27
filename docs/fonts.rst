@@ -79,7 +79,7 @@ During SVG output, font names are resolved based on the embedding mode:
 
    # Uses static font mapping (~4,950 fonts)
    document.save("output.svg")
-   # Result: <text font-family="Arial">...</text>
+   # Result: <text font-family="'Arial'">...</text>
 
 * PostScript names are mapped to CSS family names using static mapping
 * No system font queries are performed
@@ -91,7 +91,7 @@ During SVG output, font names are resolved based on the embedding mode:
 
    # Uses platform-specific font resolution
    document.save("output.svg", embed_fonts=True)
-   # Result: <text font-family="DejaVu Sans">...</text>
+   # Result: <text font-family="'DejaVu Sans'">...</text>
    #         @font-face { font-family: 'DejaVu Sans'; ... }
 
 * PostScript names are resolved to system fonts via fontconfig (Linux/macOS) or Windows registry
@@ -112,7 +112,7 @@ The generated SVG will use the substituted font:
 .. code-block:: xml
 
    <!-- Text element uses substituted font -->
-   <text font-family="DejaVu Sans">Hello World</text>
+   <text font-family="'DejaVu Sans'">Hello World</text>
 
 .. code-block:: css
 

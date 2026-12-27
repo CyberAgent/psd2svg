@@ -879,8 +879,9 @@ def _isolate_trailing_letter_spacing(
         preceding = text[-length - 1]
     if _shapes_with_next(preceding, text[-length:]):
         return
+    families = svg_utils.parse_font_family_list(span_node.get("font-family", ""))
     if length < len(text) and _has_font_kerning_pair(
-        span_node.get("font-family", ""), preceding, text[-length:]
+        families[0] if families else "", preceding, text[-length:]
     ):
         return
 
@@ -1826,7 +1827,9 @@ class TextConverter(ConverterProtocol):
                 "tspan",
                 text=span.text.strip("\r"),  # Remove carriage return characters
                 font_size=scaled_font_size,
-                font_family=postscript_name,  # Store PostScript name directly
+                font_family=svg_utils.quote_font_family(postscript_name)
+                if postscript_name
+                else None,
                 font_style="italic"
                 if style.faux_italic
                 else None,  # Only for faux italic
@@ -2419,7 +2422,7 @@ class TextConverter(ConverterProtocol):
         if strut is not None:
             postscript_name = text_setting.get_postscript_name(strut.style.font)
             if postscript_name:
-                styles["font-family"] = f"'{postscript_name}'"
+                styles["font-family"] = svg_utils.quote_font_family(postscript_name)
             strut_font_size = self._foreign_object_font_size(strut, text_setting)
             if strut_font_size > 0:
                 styles["font-size"] = svg_utils.num2str_with_unit(strut_font_size)
@@ -2608,7 +2611,7 @@ class TextConverter(ConverterProtocol):
 
         # Font family - use PostScript name directly
         if postscript_name:
-            styles["font-family"] = f"'{postscript_name}'"
+            styles["font-family"] = svg_utils.quote_font_family(postscript_name)
 
         # Font size, superscript and subscript reduction included. A size of
         # zero is stated rather than left out: the span draws nothing in
