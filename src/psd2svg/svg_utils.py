@@ -97,31 +97,39 @@ def _split_css(text: str, delimiter: str) -> list[list[tuple[Any, str]]]:
 
 
 def _has_error(text: str) -> bool:
-    """Whether the text is not CSS, such as a bare name holding an apostrophe."""
-    return any(token.type == "error" for token, _ in _css_tokens(text))
+    """Whether a broken string or URL swallows text, as after a bare apostrophe."""
+    return any(
+        token.type == "error" and token.kind not in (")", "]", "}")
+        for token, _ in _css_tokens(text)
+    )
 
 
 def _split_font_family_list(value: str) -> list[tuple[str, str]]:
     """Split a CSS font-family list into (source text, family name) pairs.
 
-    The name is empty for an item holding a function such as var().
+    The name is empty for an item holding a function such as var(). The source is
+    empty for a name that cannot be kept as written.
     """
     if _has_error(value):
         # Take the names literally.
-        items = (item.strip() for item in value.split(","))
-        names = (item[1:-1] if _is_quoted(item) else item for item in items)
-        return [(name, name) for name in names if name]
+        pairs = []
+        for item in (item.strip() for item in value.split(",")):
+            quoted = _is_quoted(item) and item[0] not in item[1:-1]
+            name = item[1:-1] if _is_quoted(item) else item
+            if name:
+                pairs.append((item if quoted else "", name))
+        return pairs
     pairs = []
     for part in _split_css(value, ","):
+        source = "".join(text for _, text in part)
         if any(token.type == "function" for token, _ in part):
-            pairs.append(("".join(source for _, source in part), ""))
+            pairs.append((source, ""))
             continue
         if len(part) == 1 and part[0][0].type == "string":
-            token, source = part[0]
-            name = token.value
+            name = part[0][0].value
         else:
             words = [""]
-            for token, source in part:
+            for token, text in part:
                 if token.type in ("whitespace", "comment"):
                     words.append("")
                 elif token.type == "ident":
@@ -130,8 +138,8 @@ def _split_font_family_list(value: str) -> list[tuple[str, str]]:
                     # A name starting with a digit; the unit holds its escapes.
                     words[-1] += token.representation + token.unit
                 else:
-                    words[-1] += source
-            source = name = " ".join(word for word in words if word)
+                    words[-1] += text
+            name = " ".join(word for word in words if word)
         # An escape can spell a surrogate, which cannot be encoded.
         name = _SURROGATE_RE.sub("\ufffd", name)
         if name:

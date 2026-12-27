@@ -2448,3 +2448,23 @@ def test_set_style_after_an_apostrophe() -> None:
     svg_utils.set_style(element, "font-size", "20px")
 
     assert element.get("style") == "font-family: Bob's; font-size: 20px"
+
+
+@pytest.mark.parametrize("value", [r"\'Arial\'", "\"'Arial'\", Bob's"])
+def test_replace_font_family_keeps_literal_apostrophes(value: str) -> None:
+    element = ET.Element("text", {"font-family": value})
+
+    svg_utils.replace_font_family(element, "'Arial'", "'Arial'")
+
+    families = svg_utils.parse_font_family_list(element.get("font-family", ""))
+    assert families[0] == "'Arial'"
+
+
+@pytest.mark.parametrize("closer", [")", "]", "}"])
+def test_set_style_after_an_unmatched_closer(closer: str) -> None:
+    style = f"fill: {closer}; font-family: 'No;Such'; font-size: 12px"
+    element = ET.Element("text", {"style": style})
+
+    svg_utils.set_style(element, "font-size", "20px")
+
+    assert element.get("style") == style.replace("12px", "20px")
