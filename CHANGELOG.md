@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Control characters in font names no longer produce unparsable SVG** (#606)
 - **Subset fonts keep the uppercase glyphs for all-caps and small-caps text** (#593)
   - Chromium painted those letters with a fallback font.
 - **Subset fonts keep combining marks and variation selectors** (#595)
