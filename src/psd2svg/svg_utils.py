@@ -60,6 +60,11 @@ _UNQUOTED_FONT_FAMILIES = GENERIC_FONT_FAMILIES | {
 
 _SURROGATE_RE: Pattern[str] = re.compile("[\ud800-\udfff]")
 
+# Characters that XML cannot hold, and the newlines that end a CSS string.
+_ESCAPED_IN_CSS_STRING_RE: Pattern[str] = re.compile(
+    "[\x00-\x08\x0a-\x1f\ud800-\udfff\ufffe\uffff]"
+)
+
 
 def _css_tokens(text: str) -> list[tuple[Any, str]]:
     """Tokenize CSS into (token, source text) pairs.
@@ -192,8 +197,9 @@ def quote_font_family(name: str) -> str:
     # resvg does not decode escapes, so pick a quote the name lacks.
     quote = '"' if "'" in name else "'"
     escaped = name.replace("\\", "\\\\").replace(quote, "\\" + quote)
-    for char in "\n\r\f":
-        escaped = escaped.replace(char, f"\\{ord(char):x} ")
+    escaped = _ESCAPED_IN_CSS_STRING_RE.sub(
+        lambda match: f"\\{ord(match[0]):x} ", escaped
+    )
     return f"{quote}{escaped}{quote}"
 
 

@@ -2468,3 +2468,14 @@ def test_set_style_after_a_recoverable_error(fill: str) -> None:
     svg_utils.set_style(element, "font-size", "20px")
 
     assert element.get("style") == style.replace("12px", "20px")
+
+
+@pytest.mark.parametrize("code", [0x1, 0xB, 0x1F, 0xFFFE, 0xFFFF])
+def test_replace_font_family_emits_well_formed_xml(code: int) -> None:
+    element = ET.Element("text", {"font-family": rf"Zz\{code:x} q"})
+
+    svg_utils.replace_font_family(element, "Unused", "Arial")
+
+    parsed = ET.fromstring(ET.tostring(element, encoding="unicode"))
+    families = svg_utils.parse_font_family_list(parsed.get("font-family", ""))
+    assert families == [f"Zz{chr(code)}q"]
