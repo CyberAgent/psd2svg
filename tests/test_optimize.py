@@ -1,5 +1,6 @@
 """Tests for SVG optimization features."""
 
+import sys
 import xml.etree.ElementTree as ET
 
 from psd2svg import svg_utils
@@ -9,6 +10,26 @@ def get_local_tag(element: ET.Element) -> str:
     """Get local tag name without namespace."""
     tag = element.tag
     return tag.split("}")[-1] if "}" in tag else tag
+
+
+class TestUnnestSymbols:
+    """Tests for svg_utils.unnest_symbols."""
+
+    def test_deep_chain_inside_a_group(self) -> None:
+        """Test that a chain deeper than the recursion limit becomes siblings."""
+        depth = sys.getrecursionlimit() + 100
+        svg = ET.Element("svg")
+        group = ET.SubElement(svg, "g")
+        node = group
+        for i in range(depth):
+            node = ET.SubElement(node, "symbol", id=str(i))
+
+        svg_utils.unnest_symbols(svg)
+
+        assert [child.get("id") for child in group] == [
+            str(i) for i in reversed(range(depth))
+        ]
+        assert not any(len(child) for child in group)
 
 
 class TestConsolidateDefs:

@@ -1664,20 +1664,16 @@ def unnest_symbols(svg: ET.Element) -> None:
         svg: The SVG element to modify in place.
     """
 
-    def extract(node: ET.Element) -> Iterator[ET.Element]:
-        """Detach the descendant symbols of the node, innermost first."""
-        for child in list(node):
-            yield from extract(child)
-            if child.tag == "symbol":
-                node.remove(child)
-                yield child
-
     for child in list(svg):
-        if child.tag == "symbol":
-            index = list(svg).index(child)
-            svg[index:index] = list(extract(child))
-        else:
+        if child.tag != "symbol":
             unnest_symbols(child)
+            continue
+        # Iterative, as a stack of symbols can exceed the recursion limit.
+        nested = [(p, c) for p in child.iter() for c in p if c.tag == "symbol"]
+        for parent, symbol in nested:
+            parent.remove(symbol)
+        index = list(svg).index(child)
+        svg[index:index] = [symbol for _, symbol in reversed(nested)]
 
 
 def consolidate_defs(svg: ET.Element) -> None:
