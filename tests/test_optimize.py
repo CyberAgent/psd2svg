@@ -917,6 +917,49 @@ class TestDeduplicateDefinitions:
         assert circle.get("fill") == "url(#gradient)"
         assert ellipse.get("fill") == "url(#gradient)"
 
+    def test_updates_href_references(self) -> None:
+        """Test href and xlink:href follow the surviving definition."""
+        svg = ET.fromstring(
+            '<svg xmlns:xlink="http://www.w3.org/1999/xlink">'
+            '<defs><symbol id="a"/><symbol id="b"/></defs>'
+            '<use href="#a"/><use href="#b"/><use xlink:href="#b"/>'
+            '<use href="#bb"/><image href="b.png"/>'
+            '<symbol id="c"><use href="#b"/></symbol>'
+            "</svg>"
+        )
+        svg_utils.deduplicate_definitions(svg)
+
+        xlink_href = "{http://www.w3.org/1999/xlink}href"
+        assert svg[1].get("href") == "#a"
+        assert svg[2].get("href") == "#a"
+        assert svg[3].get(xlink_href) == "#a"
+        assert svg[4].get("href") == "#bb"
+        assert svg[5].get("href") == "b.png"
+        assert svg[6][0].get("href") == "#a"
+
+    def test_text_whitespace_distinguishes_definitions(self) -> None:
+        """Test definitions differing in rendered whitespace are not merged."""
+        svg = ET.fromstring(
+            "<svg><defs>"
+            '<symbol id="a"><text>A </text></symbol>'
+            '<symbol id="b"><text>A</text></symbol>'
+            '<symbol id="c"><text><tspan>A</tspan> <tspan>B</tspan></text></symbol>'
+            '<symbol id="d"><text><tspan>A</tspan><tspan>B</tspan></text></symbol>'
+            "</defs></svg>"
+        )
+        svg_utils.deduplicate_definitions(svg)
+
+        assert [child.get("id") for child in svg[0]] == ["a", "b", "c", "d"]
+
+    def test_definitions_containing_comments(self) -> None:
+        """Test comment nodes inside definitions do not break deduplication."""
+        svg = ET.fromstring('<svg><defs><symbol id="a"/><symbol id="b"/></defs></svg>')
+        for symbol in svg[0]:
+            symbol.append(ET.Comment("note"))
+        svg_utils.deduplicate_definitions(svg)
+
+        assert [child.get("id") for child in svg[0]] == ["a"]
+
     def test_integration_with_consolidate_defs(self) -> None:
         """Test pipeline: consolidate → deduplicate."""
         svg_str = """

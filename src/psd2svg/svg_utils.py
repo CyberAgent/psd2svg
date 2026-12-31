@@ -1871,7 +1871,7 @@ def _normalize_element_for_comparison(element: ET.Element) -> str:
     - Remove id attribute (identity, not equality)
     - Sort attributes alphabetically (consistent ordering)
     - Recursively sort child attributes
-    - Strip whitespace from text and tail
+    - Drop whitespace-only text and tail outside <text> and <foreignObject>
     - Serialize without whitespace
 
     Args:
@@ -1886,6 +1886,18 @@ def _normalize_element_for_comparison(element: ET.Element) -> str:
     # Remove id attribute - it represents identity, not content equality
     temp.attrib.pop("id", None)
 
+    # Whitespace is rendered inside these elements
+    preserved = {
+        node
+        for root in temp.iter()
+        # Comment and processing-instruction nodes have a non-str tag
+        if isinstance(root.tag, str)
+        and root.tag.split("}")[-1] in ("text", "foreignObject")
+        for node in root.iter()
+    }
+    inner = {child for node in preserved for child in node}
+    temp.tail = None
+
     # Sort all attributes and normalize whitespace recursively
     # (XML doesn't guarantee attribute order, and whitespace can vary)
     for elem in temp.iter():
@@ -1893,25 +1905,26 @@ def _normalize_element_for_comparison(element: ET.Element) -> str:
         elem.attrib.clear()
         elem.attrib.update(sorted_attrib)
 
-        # Normalize text and tail whitespace
-        if elem.text:
-            elem.text = elem.text.strip() or None
-        if elem.tail:
-            elem.tail = elem.tail.strip() or None
+        # Drop indentation
+        if elem not in preserved and elem.text and not elem.text.strip():
+            elem.text = None
+        if elem not in inner and elem.tail and not elem.tail.strip():
+            elem.tail = None
 
     # Serialize to string for comparison
     return ET.tostring(temp, encoding="unicode", method="xml")
 
 
-def _update_url_references(
+def _update_id_references(
     svg: ET.Element,
     id_mapping: dict[str, str],
 ) -> None:
-    """Update all url(#id) references using id mapping.
+    """Update all url(#id) and href="#id" references using id mapping.
 
     Searches the SVG tree for elements with URL reference attributes
     (fill, stroke, filter, clip-path, mask, marker-*) and updates
-    any url(#id) references according to the provided mapping.
+    any url(#id) references according to the provided mapping. ``href`` and
+    ``xlink:href`` values that name a mapped id are updated as well.
 
     Note:
         The converter only creates URL references in direct attributes,
@@ -1961,8 +1974,18 @@ def _update_url_references(
                 if new_value != value:
                     element.set(attr, new_value)
 
+    for element in svg.iter():
+        for attr in ("href", "{http://www.w3.org/1999/xlink}href"):
+            value = element.get(attr)
+            if value and value.startswith("#"):
+                old_id = value[1:]
+                new_id = id_mapping.get(old_id, old_id)
+                if new_id != old_id:
+                    element.set(attr, f"#{new_id}")
+                    updated_count += 1
+
     if updated_count > 0:
-        logger.debug(f"Updated {updated_count} url(#id) references")
+        logger.debug(f"Updated {updated_count} id references")
 
 
 def deduplicate_definitions(svg: ET.Element) -> None:
@@ -1970,7 +1993,8 @@ def deduplicate_definitions(svg: ET.Element) -> None:
 
     Identifies structurally identical definition elements (filter, gradients,
     patterns, clipPath, marker, symbol) and merges duplicates by keeping the
-    first occurrence and updating all url(#id) references throughout the SVG tree.
+    first occurrence and updating all url(#id) and href references throughout the
+    SVG tree.
 
     This function should be called AFTER consolidate_defs() to ensure all
     definition elements are in a single global <defs>.
@@ -2062,9 +2086,9 @@ def deduplicate_definitions(svg: ET.Element) -> None:
             content_to_id[normalized] = element_id
             id_to_canonical[element_id] = element_id  # Maps to itself
 
-    # Phase 3: Update all url(#id) references
+    # Phase 3: Update all id references
     if id_to_canonical:
-        _update_url_references(svg, id_to_canonical)
+        _update_id_references(svg, id_to_canonical)
 
     # Phase 4: Remove duplicates from defs
     for element in duplicates_to_remove:

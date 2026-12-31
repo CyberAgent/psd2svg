@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Optimized output no longer leaves `<use href>` pointing at a removed definition** (#614)
 - **Effects of clipped layers stay inside the clipping base** (#612)
   - Effects are computed from the unclipped layer, and clipped text without effects is now clipped.
 - **Clipped adjustment layers adjust only their clipping group** (#610)
