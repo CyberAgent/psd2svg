@@ -1,4 +1,4 @@
-# The same checks as the test-linux job in .github/workflows/test.yml.
+# The lint, format and type checks of the test-linux job in .github/workflows/test.yml.
 repos:
   - repo: local
     hooks:
