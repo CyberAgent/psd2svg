@@ -153,6 +153,7 @@ class Converter(
         # effects consume the composited alpha of its children, so
         # crop_layers_to_canvas must not crop any layer beneath one.
         self._effects_ancestor_depth = 0
+        self._clipping_group: tuple[ET.Element, int, layers.Layer] | None = None
 
         self.diagnostics = DiagnosticCollector()
         self._layer_stack: list[layers.Layer] = []

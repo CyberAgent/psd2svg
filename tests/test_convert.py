@@ -748,6 +748,15 @@ def test_fill_layers(psd_file: str) -> None:
     [
         "adjustments/invert-mask.psd",
         "adjustments/invert-clipping-mask.psd",
+        "adjustments/invert-clipping-blend.psd",
+        "adjustments/invert-clipping-group.psd",
+        "adjustments/invert-clipping-opacity.psd",
+        pytest.param(
+            "adjustments/invert-clipping-effects.psd",
+            marks=pytest.mark.xfail(
+                reason="The layer does not knock out its drop shadow."
+            ),
+        ),
         pytest.param(
             "adjustments/invert-clippingbase.psd",
             marks=pytest.mark.xfail(
