@@ -175,7 +175,9 @@ class TestClippingBase:
 
     def test_clipped_group_is_wrapped_to_keep_its_effects_unclipped(self) -> None:
         """Test that the content referenced by effects does not carry the clipping."""
-        psdimage = PSDImage.open(get_fixture("clipping/group-with-clip-stroke-effect.psd"))
+        psdimage = PSDImage.open(
+            get_fixture("clipping/group-with-clip-stroke-effect.psd")
+        )
         group = next(
             layer
             for layer in psdimage.descendants()
