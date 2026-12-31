@@ -44,10 +44,16 @@ git clone https://github.com/CyberAgent/psd2svg.git
 cd psd2svg
 uv sync
 
+# Run lint, format and type checks on each commit
+uv run pre-commit install --allow-missing-config
+
 # Optional: Install browser support for testing
 uv sync --extra browser
 uv run playwright install chromium
 ```
+
+Run `pre-commit install` from the main checkout: all worktrees share the hook,
+and it points at the virtual environment that installed it.
 
 For detailed setup instructions, architecture overview, and debugging tips, see the [Development Guide](https://psd2svg.readthedocs.io/en/latest/development.html).
 
