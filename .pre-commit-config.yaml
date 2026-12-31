@@ -1,0 +1,24 @@
+# The lint, format and type checks of the test-linux job in .github/workflows/test.yml.
+repos:
+  - repo: local
+    hooks:
+      # always_run: a `files` filter skips commits that only delete files.
+      # --locked: fail on a stale uv.lock instead of rewriting it mid-commit.
+      - id: lint
+        name: ruff check
+        entry: uv run --locked ruff check src/ tests/
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: format
+        name: ruff format
+        entry: uv run --locked ruff format --check src/ tests/
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: types
+        name: mypy
+        entry: uv run --locked mypy src/ tests/
+        language: system
+        pass_filenames: false
+        always_run: true

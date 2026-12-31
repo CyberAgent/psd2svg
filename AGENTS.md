@@ -7,6 +7,7 @@
 ```bash
 # Development
 uv sync                          # Install dependencies
+uv run pre-commit install --allow-missing-config  # Git hook; run in the main checkout
 uv run pytest                    # Run tests
 uv run mypy src/ tests/          # Type checking
 uv run ruff check src/ tests/    # Linting
