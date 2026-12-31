@@ -396,7 +396,7 @@ def test_live_axis_aligned_line_with_raster_mask_keeps_outline(axis: str) -> Non
 
 
 @pytest.mark.parametrize("axis", ["horizontal", "vertical"])
-def test_live_axis_aligned_line_clipped_to_pixel_layer_keeps_outline(axis: str) -> None:
+def test_live_axis_aligned_line_clipped_to_pixel_layer_stays_a_line(axis: str) -> None:
     psdimage, layer = _axis_aligned_line(axis)
     origin = layer.origination[0]
     assert isinstance(origin, Line)
@@ -415,12 +415,11 @@ def test_live_axis_aligned_line_clipped_to_pixel_layer_keeps_outline(axis: str) 
 
     with converter.add_clipping_target(pixel_base) as attrib:
         assert attrib is not None and "mask" in attrib
-        node = converter.add_shape(layer, **attrib)
+        converter._add_clipped_layer(layer, 0, attrib)
 
-    assert node is not None
-    assert node.tag == "path"
+    node = converter.svg[-1]
+    assert node.tag == "line"
     assert node.get("mask") == attrib["mask"]
-    assert converter.svg.find(".//line") is None
 
 
 def test_live_diagonal_line_with_aligned_gradient_keeps_outline() -> None:

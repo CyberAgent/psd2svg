@@ -12,6 +12,7 @@ from psd_tools.constants import BlendMode, Tag
 
 from psd2svg import ResourceLimits, SVGDocument
 from psd2svg.core.converter import Converter
+from psd2svg.core.layer import DEFINITION_TAGS
 from tests.conftest import get_fixture
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
@@ -149,6 +150,74 @@ class TestClippingBase:
         assert len(masks) == 1
         assert list(masks[0].iter(f"{SVG_NS}image"))
         assert any(image.get("mask") for image in svg.iter(f"{SVG_NS}image"))
+
+    @pytest.mark.parametrize(
+        "psd_file, points",
+        [
+            # A shadow cast from outside the base, and one leaving it.
+            ("clipping/clipped-drop-shadow.psd", [(38, 15), (46, 44), (44, 15)]),
+            # Inside strokes follow the layer, outside strokes stop at the base.
+            ("clipping/clipped-stroke-effect.psd", [(38, 30), (30, 38), (42, 14)]),
+        ],
+    )
+    def test_clipped_layer_effects_stay_inside_the_base(
+        self, psd_file: str, points: list[tuple[int, int]]
+    ) -> None:
+        """Test that effects use the unclipped layer and paint inside the base."""
+        psdimage = PSDImage.open(get_fixture(psd_file))
+        expected = psdimage.topil()
+        assert expected is not None
+        actual = SVGDocument.from_psd(psdimage).rasterize()
+        for point in points:
+            assert actual.convert("RGB").getpixel(point) == pytest.approx(
+                expected.convert("RGB").getpixel(point), abs=2
+            ), point
+
+    def test_clipped_group_is_wrapped_to_keep_its_effects_unclipped(self) -> None:
+        """Test that the content referenced by effects does not carry the clipping."""
+        psdimage = PSDImage.open(get_fixture("clipping/group-with-clip-stroke-effect.psd"))
+        group = next(
+            layer
+            for layer in psdimage.descendants()
+            if isinstance(layer, layers.Group) and layer.has_effects()
+        )
+        converter = Converter(psdimage)
+        converter._add_clipped_layer(group, 0, {"mask": "url(#clip)"})
+
+        painted = [node for node in converter.svg if node.tag not in DEFINITION_TAGS]
+        assert painted and all(node.get("mask") == "url(#clip)" for node in painted)
+        referenced = {use.get("href") for use in converter.svg.iter("use")}
+        targets = [
+            node for node in converter.svg.iter() if f"#{node.get('id')}" in referenced
+        ]
+        assert targets and not any("mask" in node.attrib for node in targets)
+
+    def test_clipped_text_without_effects_is_clipped(self) -> None:
+        """Test that a plain text layer takes the clipping."""
+        psdimage = PSDImage.open(get_fixture("texts/style-tsume.psd"))
+        text = next(
+            layer
+            for layer in psdimage.descendants()
+            if isinstance(layer, layers.TypeLayer) and not layer.has_effects()
+        )
+        converter = Converter(psdimage)
+        converter._add_clipped_layer(text, 0, {"mask": "url(#clip)"})
+
+        painted = [node for node in converter.svg if node.tag not in DEFINITION_TAGS]
+        assert painted and all(node.get("mask") == "url(#clip)" for node in painted)
+
+    def test_clipped_masked_element_keeps_its_blend_mode(self) -> None:
+        """Test that the wrapper takes over the blending of a masked element."""
+        converter = Converter(PSDImage.new("RGB", (8, 8)))
+        converter.create_node(
+            "rect", mask="url(#layer)", style="mix-blend-mode: multiply"
+        )
+        converter._clip_elements(0, {"mask": "url(#clip)"})
+
+        (group,) = converter.svg
+        assert group.get("mask") == "url(#clip)"
+        assert group.get("style") == "mix-blend-mode: multiply"
+        assert group[0].attrib == {"mask": "url(#layer)"}
 
     def test_shape_without_vector_mask_uses_raster_effects(self) -> None:
         """Effects on a shape without a vector path render from its pixels."""

@@ -859,6 +859,14 @@ def remove_style(node: ET.Element, key: str) -> None:
         del node.attrib["style"]
 
 
+def move_style(source: ET.Element, target: ET.Element, key: str) -> None:
+    """Move a CSS property from one XML node to another, if the source has it."""
+    for declaration in _split_declarations(source.get("style", "")):
+        if _declaration_property(declaration) == key.lower():
+            set_style(target, key, declaration.split(":", 1)[1].strip())
+    remove_style(source, key)
+
+
 def set_presentation_property(node: ET.Element, key: str, value: Any) -> None:
     """Set a styling property where the node's markup language actually reads it.
 
