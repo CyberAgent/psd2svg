@@ -650,7 +650,10 @@ class LayerConverter(ConverterProtocol):
             None when the base has no content.
         """
 
-        # Create a clipping mask definition.
+        # Create a clipping mask definition. Off-canvas content of the clipping
+        # group still counts towards the effects of an ancestor group.
+        left, top, right, bottom = layer.bbox
+        x, y = min(left, 0), min(top, 0)
         parent = self.current
         defs = self.create_node("defs")
         with self.set_current(defs):
@@ -660,10 +663,10 @@ class LayerConverter(ConverterProtocol):
                 id=self.auto_id("mask"),
                 mask_type="alpha",
                 maskUnits="userSpaceOnUse",
-                x=0,
-                y=0,
-                width=self.psd.width,
-                height=self.psd.height,
+                x=x,
+                y=y,
+                width=max(right, self.psd.width) - x,
+                height=max(bottom, self.psd.height) - y,
             )
         with self.set_current(mask):
             target = self.add_layer(layer, depth=depth)

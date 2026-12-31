@@ -304,7 +304,7 @@ class ShapeConverter(ConverterProtocol):
                 node = self.create_origination_ellipse(origination, reference, **attrib)
                 node = self.apply_origination_transform(layer, origination, node)
             elif isinstance(origination, Line) and self.can_create_origination_line(
-                layer, origination
+                layer, origination, mask=attrib.get("mask")
             ):
                 node = self.create_origination_line(origination, **attrib)
             else:
@@ -317,7 +317,7 @@ class ShapeConverter(ConverterProtocol):
         return node
 
     def can_create_origination_line(
-        self, layer: layers.ShapeLayer, origination: Line
+        self, layer: layers.ShapeLayer, origination: Line, mask: str | None = None
     ) -> bool:
         """Keep outlines when a straight SVG line cannot represent the shape."""
         stroke = layer.stroke if layer.has_stroke() else None
@@ -351,7 +351,7 @@ class ShapeConverter(ConverterProtocol):
             # The body's bounding box is wider than the centerline's, so aligned
             # gradients would shift on a line.
             and not _has_aligned_gradient(layer)
-            and not (thin_bbox and self.has_raster_mask(layer))
+            and not (thin_bbox and (self.has_raster_mask(layer) or mask is not None))
             and not has_transform
             and tuple(layer.tagged_blocks.get_data(Tag.REFERENCE_POINT, (0.0, 0.0)))
             == (0.0, 0.0)

@@ -173,6 +173,7 @@ class TestCropLayersToCanvasOption:
         layer.has_effects.return_value = has_effects
         layer.has_mask.return_value = False
         layer.has_vector_mask.return_value = False
+        layer.bbox = (left, top, left + width, top + height)
         layer.topil.return_value = Image.new("RGBA", (width, height), (1, 2, 3, 4))
         layer.tagged_blocks.get_data.return_value = 255
         return layer

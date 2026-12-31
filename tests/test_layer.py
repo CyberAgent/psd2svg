@@ -13,7 +13,8 @@ from psd_tools.constants import BlendMode, Tag
 from psd2svg import ResourceLimits, SVGDocument
 from psd2svg.core.converter import Converter
 from psd2svg.core.layer import DEFINITION_TAGS
-from tests.conftest import get_fixture
+from psd2svg.rasterizer import PlaywrightRasterizer
+from tests.conftest import get_fixture, requires_playwright
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
 
@@ -207,6 +208,43 @@ class TestClippingBase:
 
         painted = [node for node in converter.svg if node.tag not in DEFINITION_TAGS]
         assert painted and all(node.get("mask") == "url(#clip)" for node in painted)
+
+    def test_clipping_mask_covers_an_off_canvas_base(self) -> None:
+        """Test that the clipping group survives outside the canvas."""
+        psdimage = PSDImage.open(get_fixture("clipping/clipped-drop-shadow.psd"))
+        base = next(layer for layer in psdimage.descendants() if layer.clip_layers)
+        base.left = -10
+        converter = Converter(psdimage)
+        with converter.add_clipping_target(base) as attrib:
+            assert attrib is not None
+
+        mask = next(converter.svg.iter("mask"))
+        assert (mask.get("x"), mask.get("width")) == ("-10", "74")
+
+    @requires_playwright
+    def test_clipped_foreign_object_text_is_clipped(self) -> None:
+        """Test that wrapped text paints only inside the clipping."""
+        psdimage = PSDImage.open(get_fixture("texts/box-ArialMT-32.psd"))
+        text = next(
+            layer
+            for layer in psdimage.descendants()
+            if isinstance(layer, layers.TypeLayer)
+        )
+        converter = Converter(psdimage, text_wrapping_mode=1)
+        middle = (text.left + text.right) // 2
+        mask = converter.create_node(
+            "mask", id="clip", maskUnits="userSpaceOnUse", mask_type="alpha"
+        )
+        with converter.set_current(mask):
+            converter.create_node("rect", width=middle, height=psdimage.height)
+        converter._add_clipped_layer(text, 0, {"mask": "url(#clip)"})
+        assert next(converter.svg.iter("foreignObject"), None) is not None
+
+        with PlaywrightRasterizer() as rasterizer:
+            image = rasterizer.from_string(ET.tostring(converter.svg, "unicode"))
+        alpha = image.getchannel("A")
+        assert alpha.crop((0, 0, middle, image.height)).getbbox() is not None
+        assert alpha.crop((middle, 0, image.width, image.height)).getbbox() is None
 
     def test_clipped_masked_element_keeps_its_blend_mode(self) -> None:
         """Test that the wrapper takes over the blending of a masked element."""

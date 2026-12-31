@@ -422,6 +422,21 @@ def test_live_axis_aligned_line_clipped_to_pixel_layer_stays_a_line(axis: str) -
     assert node.get("mask") == attrib["mask"]
 
 
+@pytest.mark.parametrize("axis", ["horizontal", "vertical"])
+def test_live_axis_aligned_line_masked_by_shape_operation_keeps_outline(
+    axis: str,
+) -> None:
+    psdimage, layer = _axis_aligned_line(axis)
+    converter = Converter(psdimage)
+
+    assert converter.create_shape(layer).tag == "line"
+    assert layer.vector_mask is not None
+    node = converter.create_single_shape(
+        layer, layer.vector_mask.paths[0], mask="url(#previous)"
+    )
+    assert node.tag == "path"
+
+
 def test_live_diagonal_line_with_aligned_gradient_keeps_outline() -> None:
     psdimage, layer = _axis_aligned_line("horizontal")
     origin = layer.origination[0]
