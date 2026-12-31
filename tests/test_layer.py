@@ -563,6 +563,23 @@ class TestClippingBaseDepth:
                 resource_limits=ResourceLimits(max_layer_depth=max_layer_depth),
             )
 
+    def test_depth_limit_is_checked_before_the_base_bbox(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that a group base past the limit is not walked for its bbox."""
+
+        def walk(*args: object, **kwargs: object) -> None:
+            pytest.fail("bbox walked before the depth limit")
+
+        psdimage = PSDImage.open(get_fixture("clipping/group-with-clip-stroke.psd"))
+        monkeypatch.setattr(layers.Group, "extract_bbox", walk)
+        with pytest.raises(ValueError, match="exceeds limit"):
+            SVGDocument.from_psd(
+                psdimage,
+                include_hidden_layers=True,
+                resource_limits=ResourceLimits(max_layer_depth=1),
+            )
+
     def test_depth_limit_above_the_nesting_still_converts(self) -> None:
         """Test that the limit does not fire on a file that stays within it."""
         psdimage = PSDImage.open(get_fixture(self.FIXTURE))

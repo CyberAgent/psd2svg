@@ -653,10 +653,7 @@ class LayerConverter(ConverterProtocol):
             None when the base has no content.
         """
 
-        # Create a clipping mask definition. Off-canvas content of the clipping
-        # group still counts towards the effects of an ancestor group.
-        left, top, right, bottom = self._content_bbox(layer)
-        x, y = min(left, 0), min(top, 0)
+        # Create a clipping mask definition.
         parent = self.current
         defs = self.create_node("defs")
         with self.set_current(defs):
@@ -666,10 +663,6 @@ class LayerConverter(ConverterProtocol):
                 id=self.auto_id("mask"),
                 mask_type="alpha",
                 maskUnits="userSpaceOnUse",
-                x=x,
-                y=y,
-                width=max(right, self.psd.width) - x,
-                height=max(bottom, self.psd.height) - y,
             )
         with self.set_current(mask):
             target = self.add_layer(layer, depth=depth)
@@ -682,6 +675,16 @@ class LayerConverter(ConverterProtocol):
                 yield None
                 return
             # NOTE: Maybe move clip-path or mask out of the outer mask container?
+
+        # Off-canvas content of the clipping group still counts towards the
+        # effects of an ancestor group. Measured after the base is converted, so
+        # that the layer depth limit is checked before the bbox walks the tree.
+        left, top, right, bottom = self._content_bbox(layer)
+        x, y = min(left, 0), min(top, 0)
+        svg_utils.set_attribute(mask, "x", x)
+        svg_utils.set_attribute(mask, "y", y)
+        svg_utils.set_attribute(mask, "width", max(right, self.psd.width) - x)
+        svg_utils.set_attribute(mask, "height", max(bottom, self.psd.height) - y)
 
         if self.enable_class:
             svg_utils.append_attribute(target, "class", "clipping-base")
