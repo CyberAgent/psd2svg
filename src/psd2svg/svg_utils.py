@@ -1890,7 +1890,9 @@ def _normalize_element_for_comparison(element: ET.Element) -> str:
     preserved = {
         node
         for root in temp.iter()
-        if root.tag.split("}")[-1] in ("text", "foreignObject")
+        # Comment and processing-instruction nodes have a non-str tag
+        if isinstance(root.tag, str)
+        and root.tag.split("}")[-1] in ("text", "foreignObject")
         for node in root.iter()
     }
     inner = {child for node in preserved for child in node}

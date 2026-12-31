@@ -951,6 +951,15 @@ class TestDeduplicateDefinitions:
 
         assert [child.get("id") for child in svg[0]] == ["a", "b", "c", "d"]
 
+    def test_definitions_containing_comments(self) -> None:
+        """Test comment nodes inside definitions do not break deduplication."""
+        svg = ET.fromstring('<svg><defs><symbol id="a"/><symbol id="b"/></defs></svg>')
+        for symbol in svg[0]:
+            symbol.append(ET.Comment("note"))
+        svg_utils.deduplicate_definitions(svg)
+
+        assert [child.get("id") for child in svg[0]] == ["a"]
+
     def test_integration_with_consolidate_defs(self) -> None:
         """Test pipeline: consolidate → deduplicate."""
         svg_str = """
