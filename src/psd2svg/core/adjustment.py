@@ -49,10 +49,10 @@ class AdjustmentConverter(ConverterProtocol):
     """Mixin for adjustment layers."""
 
     def add_invert_adjustment(
-        self, layer: adjustments.Invert, depth: int = 0, **attrib: str
+        self, layer: adjustments.Invert, depth: int = 0
     ) -> ET.Element | None:
         """Add an invert adjustment layer to the svg document."""
-        with self._create_filter(layer, name="invert", **attrib) as use:
+        with self._create_filter(layer, name="invert") as use:
             fe_component = self.create_node(
                 "feComponentTransfer", color_interpolation_filters="sRGB"
             )
@@ -63,7 +63,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_posterize_adjustment(
-        self, layer: adjustments.Posterize, depth: int = 0, **attrib: str
+        self, layer: adjustments.Posterize, depth: int = 0
     ) -> ET.Element | None:
         """Add a posterize adjustment layer to the svg document."""
         # Validate and clamp levels to valid range
@@ -86,7 +86,7 @@ class AdjustmentConverter(ConverterProtocol):
         table_values = [i / (levels - 1) for i in range(levels)]
         table_values_str = svg_utils.seq2str(table_values, sep=" ")
 
-        with self._create_filter(layer, name="posterize", **attrib) as use:
+        with self._create_filter(layer, name="posterize") as use:
             fe_component = self.create_node(
                 "feComponentTransfer", color_interpolation_filters="sRGB"
             )
@@ -104,7 +104,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_threshold_adjustment(
-        self, layer: adjustments.Threshold, depth: int = 0, **attrib: str
+        self, layer: adjustments.Threshold, depth: int = 0
     ) -> ET.Element | None:
         """Add a threshold adjustment layer to the svg document.
 
@@ -115,7 +115,6 @@ class AdjustmentConverter(ConverterProtocol):
         Args:
             layer: The Threshold adjustment layer to convert.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes for the SVG element.
 
         Returns:
             The SVG use element with the filter applied, or None if invalid.
@@ -148,7 +147,7 @@ class AdjustmentConverter(ConverterProtocol):
         table_values_str = svg_utils.seq2str(table_values, sep=" ")
 
         # Create filter structure
-        with self._create_filter(layer, name="threshold", **attrib) as use:
+        with self._create_filter(layer, name="threshold") as use:
             # Step 1: Convert to grayscale using luminance formula
             # ITU-R BT.601: L = 0.299*R + 0.587*G + 0.114*B
             # This desaturates the image to grayscale
@@ -173,7 +172,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_hue_saturation_adjustment(
-        self, layer: adjustments.HueSaturation, depth: int = 0, **attrib: str
+        self, layer: adjustments.HueSaturation, depth: int = 0
     ) -> ET.Element | None:
         """Add a hue/saturation adjustment layer to the svg document.
 
@@ -210,7 +209,7 @@ class AdjustmentConverter(ConverterProtocol):
             return None
 
         # Create filter structure
-        with self._create_filter(layer, name="huesaturation", **attrib) as use:
+        with self._create_filter(layer, name="huesaturation") as use:
             if enable_colorization == 1 and colorization is not None:
                 # Colorize mode: desaturate, then apply colorization
                 self._apply_colorize_mode(*colorization)
@@ -221,7 +220,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_exposure_adjustment(
-        self, layer: adjustments.Exposure, depth: int = 0, **attrib: str
+        self, layer: adjustments.Exposure, depth: int = 0
     ) -> ET.Element | None:
         """Add an exposure adjustment layer to the svg document.
 
@@ -237,7 +236,6 @@ class AdjustmentConverter(ConverterProtocol):
         Args:
             layer: The Exposure adjustment layer to convert.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes for the SVG element.
 
         Returns:
             The SVG use element with the filter applied, or None if no-op.
@@ -271,7 +269,7 @@ class AdjustmentConverter(ConverterProtocol):
             logger.debug(f"Gamma value {gamma} is outside expected range [0.01, 9.99]")
 
         # Create filter structure
-        with self._create_filter(layer, name="exposure", **attrib) as use:
+        with self._create_filter(layer, name="exposure") as use:
             # Stage 1: Apply exposure (multiply by 2^exposure)
             if abs(exposure) >= 1e-6:  # Only apply if non-zero
                 exposure_scale = 2**exposure
@@ -306,7 +304,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_brightness_contrast_adjustment(
-        self, layer: adjustments.BrightnessContrast, depth: int = 0, **attrib: str
+        self, layer: adjustments.BrightnessContrast, depth: int = 0
     ) -> ET.Element | None:
         """Add a brightness/contrast adjustment layer to the svg document.
 
@@ -328,7 +326,6 @@ class AdjustmentConverter(ConverterProtocol):
         Args:
             layer: The BrightnessContrast adjustment layer to convert.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes for the SVG element.
 
         Returns:
             The SVG use element with the filter applied, or None if no-op.
@@ -361,7 +358,7 @@ class AdjustmentConverter(ConverterProtocol):
             )
 
         # Create filter structure
-        with self._create_filter(layer, name="brightnesscontrast", **attrib) as use:
+        with self._create_filter(layer, name="brightnesscontrast") as use:
             # Stage 1: Apply brightness (if non-zero)
             if brightness != 0:
                 brightness_offset = brightness / 255.0
@@ -401,7 +398,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_color_balance_adjustment(
-        self, layer: adjustments.ColorBalance, depth: int = 0, **attrib: str
+        self, layer: adjustments.ColorBalance, depth: int = 0
     ) -> ET.Element | None:
         """Add a color balance adjustment layer to the svg document.
 
@@ -414,7 +411,6 @@ class AdjustmentConverter(ConverterProtocol):
         Args:
             layer: The ColorBalance adjustment layer to convert.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes for the SVG element.
 
         Returns:
             The SVG use element with the filter applied, or None if no-op.
@@ -480,7 +476,7 @@ class AdjustmentConverter(ConverterProtocol):
         lut_g_str = svg_utils.seq2str(lut_g, sep=" ")
         lut_b_str = svg_utils.seq2str(lut_b, sep=" ")
 
-        with self._create_filter(layer, name="colorbalance", **attrib) as use:
+        with self._create_filter(layer, name="colorbalance") as use:
             fe_component = self.create_node(
                 "feComponentTransfer", color_interpolation_filters="sRGB"
             )
@@ -492,7 +488,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_black_and_white_adjustment(
-        self, layer: adjustments.BlackAndWhite, depth: int = 0, **attrib: str
+        self, layer: adjustments.BlackAndWhite, depth: int = 0
     ) -> ET.Element | None:
         """Add a black and white adjustment layer to the svg document.
 
@@ -508,7 +504,7 @@ class AdjustmentConverter(ConverterProtocol):
         return None
 
     def add_channel_mixer_adjustment(
-        self, layer: adjustments.ChannelMixer, depth: int = 0, **attrib: str
+        self, layer: adjustments.ChannelMixer, depth: int = 0
     ) -> ET.Element | None:
         """Add a channel mixer adjustment layer to the svg document.
 
@@ -524,7 +520,7 @@ class AdjustmentConverter(ConverterProtocol):
         return None
 
     def add_color_lookup_adjustment(
-        self, layer: adjustments.ColorLookup, depth: int = 0, **attrib: str
+        self, layer: adjustments.ColorLookup, depth: int = 0
     ) -> ET.Element | None:
         """Add a color lookup adjustment layer to the svg document.
 
@@ -540,7 +536,7 @@ class AdjustmentConverter(ConverterProtocol):
         return None
 
     def add_curves_adjustment(
-        self, layer: adjustments.Curves, depth: int = 0, **attrib: str
+        self, layer: adjustments.Curves, depth: int = 0
     ) -> ET.Element | None:
         """Add a curves adjustment layer to the svg document.
 
@@ -552,7 +548,6 @@ class AdjustmentConverter(ConverterProtocol):
         Args:
             layer: The Curves adjustment layer to convert.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes for the SVG element.
 
         Returns:
             The SVG use element with the filter applied, or None if identity.
@@ -597,7 +592,7 @@ class AdjustmentConverter(ConverterProtocol):
         lut_b_str = svg_utils.seq2str(lut_b, sep=" ")
 
         # Create filter structure
-        with self._create_filter(layer, name="curves", **attrib) as use:
+        with self._create_filter(layer, name="curves") as use:
             fe_component = self.create_node(
                 "feComponentTransfer", color_interpolation_filters="sRGB"
             )
@@ -609,7 +604,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_gradient_map_adjustment(
-        self, layer: adjustments.GradientMap, depth: int = 0, **attrib: str
+        self, layer: adjustments.GradientMap, depth: int = 0
     ) -> ET.Element | None:
         """Add a gradient map adjustment layer to the svg document.
 
@@ -625,7 +620,7 @@ class AdjustmentConverter(ConverterProtocol):
         return None
 
     def add_levels_adjustment(
-        self, layer: adjustments.Levels, depth: int = 0, **attrib: str
+        self, layer: adjustments.Levels, depth: int = 0
     ) -> ET.Element | None:
         """Add a levels adjustment layer to the svg document.
 
@@ -636,7 +631,6 @@ class AdjustmentConverter(ConverterProtocol):
         Args:
             layer: The Levels adjustment layer to convert.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes for the SVG element.
 
         Returns:
             The SVG use element with the filter applied, or None if identity.
@@ -682,7 +676,7 @@ class AdjustmentConverter(ConverterProtocol):
         lut_b_str = svg_utils.seq2str(lut_b, sep=" ")
 
         # Create filter structure
-        with self._create_filter(layer, name="levels", **attrib) as use:
+        with self._create_filter(layer, name="levels") as use:
             fe_component = self.create_node(
                 "feComponentTransfer", color_interpolation_filters="sRGB"
             )
@@ -694,7 +688,7 @@ class AdjustmentConverter(ConverterProtocol):
         return use
 
     def add_photo_filter_adjustment(
-        self, layer: adjustments.PhotoFilter, depth: int = 0, **attrib: str
+        self, layer: adjustments.PhotoFilter, depth: int = 0
     ) -> ET.Element | None:
         """Add a photo filter adjustment layer to the svg document.
 
@@ -710,7 +704,7 @@ class AdjustmentConverter(ConverterProtocol):
         return None
 
     def add_selective_color_adjustment(
-        self, layer: adjustments.SelectiveColor, depth: int = 0, **attrib: str
+        self, layer: adjustments.SelectiveColor, depth: int = 0
     ) -> ET.Element | None:
         """Add a selective color adjustment layer to the svg document.
 
@@ -726,7 +720,7 @@ class AdjustmentConverter(ConverterProtocol):
         return None
 
     def add_vibrance_adjustment(
-        self, layer: adjustments.Vibrance, depth: int = 0, **attrib: str
+        self, layer: adjustments.Vibrance, depth: int = 0
     ) -> ET.Element | None:
         """Add a vibrance adjustment layer to the svg document.
 
@@ -1222,7 +1216,7 @@ class AdjustmentConverter(ConverterProtocol):
 
     @contextlib.contextmanager
     def _create_filter(
-        self, layer: layers.AdjustmentLayer, name: str, **attrib: str
+        self, layer: layers.AdjustmentLayer, name: str
     ) -> Iterator[ET.Element]:
         """Create the filtered backdrop reference of the adjustment layer.
 
@@ -1234,8 +1228,7 @@ class AdjustmentConverter(ConverterProtocol):
             # A clipped adjustment filters its clipping group alone, whose alpha
             # already is the clipping shape.
             _, start, base = self._clipping_group
-            attrib = {}
-        composite = self._composites_in_filter(layer, attrib)
+        composite = self._composites_in_filter(layer)
         wrapper = self._wrap_backdrop("symbol", start, id=self.auto_id("backdrop"))
         # The canvas region keeps strokes and effects outside the backdrop bbox.
         filter = self.create_node(
@@ -1253,7 +1246,6 @@ class AdjustmentConverter(ConverterProtocol):
             href=svg_utils.get_uri(wrapper),
             filter=svg_utils.get_funciri(filter),
             class_=name,
-            **attrib,  # type: ignore[arg-type]  # Clipping context etc.
         )
         if base is not None and get_svg_blend_mode(base.blend_mode) not in (
             "normal",
@@ -1281,12 +1273,8 @@ class AdjustmentConverter(ConverterProtocol):
             if composite:
                 self._composite_adjustment(layer)
 
-    def _composites_in_filter(
-        self, layer: layers.AdjustmentLayer, attrib: dict[str, str]
-    ) -> bool:
+    def _composites_in_filter(self, layer: layers.AdjustmentLayer) -> bool:
         """Whether the filter can composite the blend mode, opacity and mask."""
-        if "mask" in attrib or "clip-path" in attrib:
-            return False
         if self.current.tag in ("clipPath", "mask"):
             return False
         return layer.blend_mode in BLEND_MODE

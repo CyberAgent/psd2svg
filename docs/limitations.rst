@@ -211,7 +211,7 @@ Adjustment layers in Photoshop apply filters to the combined backdrop of all lay
 
 **Limitation - Effects of a Clipping Base:**
 
-A clipped adjustment also adjusts the overlay effects of its clipping base, which Photoshop can draw above the adjustment. Outer effects of clipped layers are not clipped to the base and get adjusted too (`#611 <https://github.com/CyberAgent/psd2svg/issues/611>`_).
+A clipped adjustment also adjusts the overlay effects of its clipping base, which Photoshop can draw above the adjustment.
 
 **Workaround:** Flatten adjustment layers in Photoshop before conversion, or export a flattened version. This is the recommended approach for production use.
 

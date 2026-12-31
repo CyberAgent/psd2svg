@@ -12,7 +12,9 @@ from psd_tools.constants import BlendMode, Tag
 
 from psd2svg import ResourceLimits, SVGDocument
 from psd2svg.core.converter import Converter
-from tests.conftest import get_fixture
+from psd2svg.core.layer import DEFINITION_TAGS
+from psd2svg.rasterizer import PlaywrightRasterizer
+from tests.conftest import get_fixture, requires_playwright
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
 
@@ -149,6 +151,135 @@ class TestClippingBase:
         assert len(masks) == 1
         assert list(masks[0].iter(f"{SVG_NS}image"))
         assert any(image.get("mask") for image in svg.iter(f"{SVG_NS}image"))
+
+    @pytest.mark.parametrize(
+        "psd_file, points",
+        [
+            # A shadow cast from outside the base, and one leaving it.
+            ("clipping/clipped-drop-shadow.psd", [(38, 15), (46, 44), (44, 15)]),
+            # Inside strokes follow the layer, outside strokes stop at the base.
+            ("clipping/clipped-stroke-effect.psd", [(38, 30), (30, 38), (42, 14)]),
+        ],
+    )
+    def test_clipped_layer_effects_stay_inside_the_base(
+        self, psd_file: str, points: list[tuple[int, int]]
+    ) -> None:
+        """Test that effects use the unclipped layer and paint inside the base."""
+        psdimage = PSDImage.open(get_fixture(psd_file))
+        expected = psdimage.topil()
+        assert expected is not None
+        actual = SVGDocument.from_psd(psdimage).rasterize()
+        for point in points:
+            assert actual.convert("RGB").getpixel(point) == pytest.approx(
+                expected.convert("RGB").getpixel(point), abs=2
+            ), point
+
+    def test_clipped_group_is_wrapped_to_keep_its_effects_unclipped(self) -> None:
+        """Test that the content referenced by effects does not carry the clipping."""
+        psdimage = PSDImage.open(
+            get_fixture("clipping/group-with-clip-stroke-effect.psd")
+        )
+        group = next(
+            layer
+            for layer in psdimage.descendants()
+            if isinstance(layer, layers.Group) and layer.has_effects()
+        )
+        converter = Converter(psdimage)
+        converter._add_clipped_layer(group, 0, {"mask": "url(#clip)"})
+
+        painted = [node for node in converter.svg if node.tag not in DEFINITION_TAGS]
+        assert painted and all(node.get("mask") == "url(#clip)" for node in painted)
+        referenced = {use.get("href") for use in converter.svg.iter("use")}
+        targets = [
+            node for node in converter.svg.iter() if f"#{node.get('id')}" in referenced
+        ]
+        assert targets and not any("mask" in node.attrib for node in targets)
+
+    def test_clipped_text_without_effects_is_clipped(self) -> None:
+        """Test that a plain text layer takes the clipping."""
+        psdimage = PSDImage.open(get_fixture("texts/style-tsume.psd"))
+        text = next(
+            layer
+            for layer in psdimage.descendants()
+            if isinstance(layer, layers.TypeLayer) and not layer.has_effects()
+        )
+        converter = Converter(psdimage)
+        converter._add_clipped_layer(text, 0, {"mask": "url(#clip)"})
+
+        painted = [node for node in converter.svg if node.tag not in DEFINITION_TAGS]
+        assert painted and all(node.get("mask") == "url(#clip)" for node in painted)
+
+    def test_clipping_mask_covers_an_off_canvas_base(self) -> None:
+        """Test that the clipping group survives outside the canvas."""
+        psdimage = PSDImage.open(get_fixture("clipping/clipped-drop-shadow.psd"))
+        base = next(layer for layer in psdimage.descendants() if layer.clip_layers)
+        base.left = -10
+        converter = Converter(psdimage)
+        with converter.add_clipping_target(base) as attrib:
+            assert attrib is not None
+
+        mask = next(converter.svg.iter("mask"))
+        assert (mask.get("x"), mask.get("width")) == ("-10", "74")
+
+    def test_clipping_mask_covers_hidden_children_of_a_group_base(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that the mask region includes hidden content that gets emitted."""
+        psdimage = PSDImage.open(get_fixture("clipping/group-with-clip-stroke.psd"))
+        base = next(layer for layer in psdimage.descendants() if layer.clip_layers)
+        assert isinstance(base, layers.Group)
+        base[0].visible = False
+        monkeypatch.setattr(
+            layers.ShapeLayer, "bbox", property(lambda self: (-10, 2, 31, 31))
+        )
+        converter = Converter(psdimage, include_hidden_layers=True)
+        with converter.add_clipping_target(base) as attrib:
+            assert attrib is not None
+
+        mask = next(
+            node
+            for node in converter.svg.iter("mask")
+            if node.get("class") is None and node.get("maskUnits")
+        )
+        assert mask.get("x") == "-10"
+
+    @requires_playwright
+    def test_clipped_foreign_object_text_is_clipped(self) -> None:
+        """Test that wrapped text paints only inside the clipping."""
+        psdimage = PSDImage.open(get_fixture("texts/box-ArialMT-32.psd"))
+        text = next(
+            layer
+            for layer in psdimage.descendants()
+            if isinstance(layer, layers.TypeLayer)
+        )
+        converter = Converter(psdimage, text_wrapping_mode=1)
+        middle = (text.left + text.right) // 2
+        mask = converter.create_node(
+            "mask", id="clip", maskUnits="userSpaceOnUse", mask_type="alpha"
+        )
+        with converter.set_current(mask):
+            converter.create_node("rect", width=middle, height=psdimage.height)
+        converter._add_clipped_layer(text, 0, {"mask": "url(#clip)"})
+        assert next(converter.svg.iter("foreignObject"), None) is not None
+
+        with PlaywrightRasterizer() as rasterizer:
+            image = rasterizer.from_string(ET.tostring(converter.svg, "unicode"))
+        alpha = image.getchannel("A")
+        assert alpha.crop((0, 0, middle, image.height)).getbbox() is not None
+        assert alpha.crop((middle, 0, image.width, image.height)).getbbox() is None
+
+    def test_clipped_masked_element_keeps_its_blend_mode(self) -> None:
+        """Test that the wrapper takes over the blending of a masked element."""
+        converter = Converter(PSDImage.new("RGB", (8, 8)))
+        converter.create_node(
+            "rect", mask="url(#layer)", style="mix-blend-mode: multiply"
+        )
+        converter._clip_elements(0, {"mask": "url(#clip)"})
+
+        (group,) = converter.svg
+        assert group.get("mask") == "url(#clip)"
+        assert group.get("style") == "mix-blend-mode: multiply"
+        assert group[0].attrib == {"mask": "url(#layer)"}
 
     def test_shape_without_vector_mask_uses_raster_effects(self) -> None:
         """Effects on a shape without a vector path render from its pixels."""
@@ -430,6 +561,23 @@ class TestClippingBaseDepth:
             SVGDocument.from_psd(
                 psdimage,
                 resource_limits=ResourceLimits(max_layer_depth=max_layer_depth),
+            )
+
+    def test_depth_limit_is_checked_before_the_base_bbox(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that a group base past the limit is not walked for its bbox."""
+
+        def walk(*args: object, **kwargs: object) -> None:
+            pytest.fail("bbox walked before the depth limit")
+
+        psdimage = PSDImage.open(get_fixture("clipping/group-with-clip-stroke.psd"))
+        monkeypatch.setattr(layers.Group, "extract_bbox", walk)
+        with pytest.raises(ValueError, match="exceeds limit"):
+            SVGDocument.from_psd(
+                psdimage,
+                include_hidden_layers=True,
+                resource_limits=ResourceLimits(max_layer_depth=1),
             )
 
     def test_depth_limit_above_the_nesting_still_converts(self) -> None:

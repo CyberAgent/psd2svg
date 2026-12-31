@@ -80,7 +80,6 @@ class ShapeConverter(ConverterProtocol):
             current = self.create_node(
                 "mask",
                 id=self.auto_id("mask"),
-                mask=attrib.pop("mask", None),  # Combine with existing mask if any.
             )
             for path_group in subpaths:
                 path = path_group[0]

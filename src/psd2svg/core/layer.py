@@ -20,6 +20,12 @@ logger = logging.getLogger(__name__)
 # Artboard background type -> fill; transparent (3) is absent.
 ARTBOARD_BACKGROUND_FILL = {1: "#ffffff", 2: "#000000", 4: "custom"}
 
+# Elements that paint nothing where they are defined.
+DEFINITION_TAGS = frozenset(
+    {"defs", "filter", "linearGradient", "radialGradient", "pattern", "mask"}
+    | {"clipPath", "symbol", "marker"}
+)
+
 
 def get_svg_blend_mode(psd_mode: bytes | BlendMode) -> str:
     """Convert a Photoshop blend mode, logging approximated modes.
@@ -52,15 +58,12 @@ class LayerConverter(ConverterProtocol):
 
     _clipping_group: tuple[ET.Element, int, layers.Layer] | None
 
-    def add_layer(
-        self, layer: layers.Layer, depth: int = 0, **attrib: str
-    ) -> ET.Element | None:
+    def add_layer(self, layer: layers.Layer, depth: int = 0) -> ET.Element | None:
         """Add a layer to the svg document.
 
         Args:
             layer: The PSD layer to add.
             depth: Current nesting depth (for resource limit checking).
-            attrib: Additional attributes to set on the created node.
         """
         # Simple registry-based dispatch.
         # Note: Type annotation simplified to avoid complex variance issues
@@ -103,15 +106,13 @@ class LayerConverter(ConverterProtocol):
             if isinstance(layer, layers.ShapeLayer) and not is_vector_shape(layer):
                 layer_fn = self.add_pixel
             with self.layer_context(layer):
-                node = layer_fn(layer, depth=depth, **attrib)
+                node = layer_fn(layer, depth=depth)
             if node is not None:
                 self.record_layer_node(layer, node)
             return node
         return None
 
-    def add_artboard(
-        self, layer: layers.Artboard, depth: int = 0, **attrib: str
-    ) -> ET.Element | None:
+    def add_artboard(self, layer: layers.Artboard, depth: int = 0) -> ET.Element | None:
         """Add an artboard layer to the svg document."""
         node = self.create_node(
             "svg",
@@ -125,7 +126,6 @@ class LayerConverter(ConverterProtocol):
                 [layer.left, layer.top, layer.width, layer.height]
             ),
             id=self.auto_id("artboard") if layer.has_effects() else None,
-            **attrib,  # type: ignore[arg-type]
         )
         with self.set_current(node):
             self.add_artboard_background(layer)
@@ -157,9 +157,7 @@ class LayerConverter(ConverterProtocol):
             fill=fill,
         )
 
-    def add_group(
-        self, layer: layers.Group, depth: int = 0, **attrib: str
-    ) -> ET.Element | None:
+    def add_group(self, layer: layers.Group, depth: int = 0) -> ET.Element | None:
         """Add a group layer to the svg document."""
         fill_opacity = layer.tagged_blocks.get_data(Tag.BLEND_FILL_OPACITY, 255)
 
@@ -175,7 +173,6 @@ class LayerConverter(ConverterProtocol):
                 class_=layer.kind,
                 title=layer.name,
                 id=self.auto_id("group"),
-                **attrib,  # type: ignore[arg-type]
             )
             with self.set_current(node), self._track_effects_ancestor(layer):
                 self.add_children(layer, depth=depth + 1)
@@ -197,7 +194,6 @@ class LayerConverter(ConverterProtocol):
             class_=layer.kind,
             title=layer.name,
             id=self.auto_id("group") if layer.has_effects() else None,
-            **attrib,  # type: ignore[arg-type]
         )
         with self.set_current(node), self._track_effects_ancestor(layer):
             self.add_children(layer, depth=depth + 1)
@@ -265,12 +261,51 @@ class LayerConverter(ConverterProtocol):
                     with self.add_clipping_target(layer, depth=depth) as attrib:
                         if attrib is not None:
                             for clip_layer in layer.clip_layers:
-                                self.add_layer(clip_layer, depth=depth + 1, **attrib)
+                                self._add_clipped_layer(clip_layer, depth + 1, attrib)
                 else:
                     # Regular layer.
                     self.add_layer(layer, depth=depth)
             if self.has_failed(layer):
                 self._report_skipped_clip_layers(layer)
+
+    def _add_clipped_layer(
+        self, layer: layers.Layer, depth: int, attrib: dict[str, str]
+    ) -> None:
+        """Add a layer and confine what it paints to its clipping base.
+
+        The clipping goes on the painted elements rather than on the content they
+        reference, so that effects are computed from the unclipped layer.
+        """
+        start = len(self.current)
+        self.add_layer(layer, depth=depth)
+        # An adjustment already filters its clipping group alone.
+        if not isinstance(layer, layers.AdjustmentLayer):
+            self._clip_elements(start, attrib)
+
+    def _clip_elements(self, start: int, attrib: dict[str, str]) -> None:
+        """Apply the clipping to the painted children of the current node."""
+        painted = [
+            (index, self.current[index])
+            for index in range(start, len(self.current))
+            if self.current[index].tag not in DEFINITION_TAGS
+        ]
+        referenced = {
+            use.get("href") for _, node in painted for use in node.iter("use")
+        }
+        for index, node in painted:
+            # Clip on a wrapper where the node cannot carry the attribute itself:
+            # it is already masked, transformed, or the source of an effect.
+            wrap = "transform" in node.attrib or (
+                "id" in node.attrib and svg_utils.get_uri(node) in referenced
+            )
+            for name, value in attrib.items():
+                if wrap or name in node.attrib:
+                    group = svg_utils.create_node("g")
+                    # The mask isolates the group, so the blending moves out to it.
+                    svg_utils.move_style(node, group, "mix-blend-mode")
+                    group.append(node)
+                    self.current[index] = node = group
+                svg_utils.set_attribute(node, name, value)
 
     def _report_skipped_clip_layers(self, base: layers.Layer) -> None:
         """Report the layers lost along with their failed clipping base."""
@@ -288,9 +323,7 @@ class LayerConverter(ConverterProtocol):
                         reason="clipping-base",
                     )
 
-    def add_pixel(
-        self, layer: layers.Layer, depth: int = 0, **attrib: str
-    ) -> ET.Element | None:
+    def add_pixel(self, layer: layers.Layer, depth: int = 0) -> ET.Element | None:
         """Add a general pixel-based layer to the svg document."""
         if not layer.has_pixels():
             logger.debug(
@@ -363,7 +396,6 @@ class LayerConverter(ConverterProtocol):
                 title=layer.name,
                 class_=layer.kind,
                 id=image_id,
-                **attrib,
             )
             self.set_opacity(layer.opacity / 255, node)
             node = self.apply_mask(layer, node)
@@ -382,7 +414,6 @@ class LayerConverter(ConverterProtocol):
                 height=height,
                 title=layer.name,
                 class_=layer.kind,
-                **attrib,  # type: ignore[arg-type]
             )
             if fill_opacity < 255:
                 self.set_opacity(fill_opacity / 255, node)
@@ -423,9 +454,7 @@ class LayerConverter(ConverterProtocol):
             crop_bottom - crop_top,
         )
 
-    def add_shape(
-        self, layer: layers.ShapeLayer, depth: int = 0, **attrib: str
-    ) -> ET.Element | None:
+    def add_shape(self, layer: layers.ShapeLayer, depth: int = 0) -> ET.Element | None:
         """Add a shape layer to the svg document."""
         if self.has_separate_fill(layer):
             # We need to split the shape definition and effects.
@@ -436,7 +465,6 @@ class LayerConverter(ConverterProtocol):
                     title=layer.name,
                     id=self.auto_id("shape"),
                     class_=layer.kind,
-                    **attrib,
                 )
                 self.set_opacity(layer.opacity / 255.0, node)
                 node = self.apply_mask(layer, node)
@@ -459,9 +487,7 @@ class LayerConverter(ConverterProtocol):
             self.apply_stroke_effect(layer, node)
         else:
             # We can directly create the shape.
-            node = self.create_shape(
-                layer, title=layer.name, class_=layer.kind, **attrib
-            )
+            node = self.create_shape(layer, title=layer.name, class_=layer.kind)
             self.set_fill(layer, node)
             if (
                 node.tag == "line"
@@ -478,12 +504,10 @@ class LayerConverter(ConverterProtocol):
             node = self.apply_mask(layer, node)
         return node
 
-    def add_text(
-        self, layer: layers.TypeLayer, depth: int = 0, **attrib: str
-    ) -> ET.Element | None:
+    def add_text(self, layer: layers.TypeLayer, depth: int = 0) -> ET.Element | None:
         """Add a text layer to the svg document."""
         if not self.enable_text:
-            return self.add_pixel(layer, depth=depth, **attrib)
+            return self.add_pixel(layer, depth=depth)
 
         # Check if layer has effects
         if self.has_separate_fill(layer):
@@ -494,10 +518,6 @@ class LayerConverter(ConverterProtocol):
                 svg_utils.set_attribute(node, "id", self.auto_id("text"))
                 if self.enable_class:
                     svg_utils.append_attribute(node, "class", layer.kind)
-                # Apply any additional attributes
-                for key, value in attrib.items():
-                    svg_utils.set_attribute(node, key, value)
-
                 # Set opacity on the base text node
                 self.set_opacity(layer.opacity / 255.0, node)
                 node = self.apply_mask(layer, node)
@@ -563,7 +583,7 @@ class LayerConverter(ConverterProtocol):
             with self.add_clip_path(layer) as clip_attrib:
                 # Create elements inside the clipping mask.
                 for clip_layer in layer.clip_layers:
-                    self.add_layer(clip_layer, ..., **clip_attrib)
+                    self._add_clipped_layer(clip_layer, depth, clip_attrib)
 
         Args:
             layer: The shape layer to use as a clipping path.
@@ -620,7 +640,7 @@ class LayerConverter(ConverterProtocol):
             with self.add_clip_mask(layer, depth=depth) as clip_attrib:
                 # Create elements inside the clipping mask.
                 for clip_layer in layer.clip_layers:
-                    self.add_layer(clip_layer, depth=depth + 1, **clip_attrib)
+                    self._add_clipped_layer(clip_layer, depth + 1, clip_attrib)
 
         Args:
             layer: The layer to use as a clipping mask.
@@ -642,6 +662,7 @@ class LayerConverter(ConverterProtocol):
                 class_="clipping",
                 id=self.auto_id("mask"),
                 mask_type="alpha",
+                maskUnits="userSpaceOnUse",
             )
         with self.set_current(mask):
             target = self.add_layer(layer, depth=depth)
@@ -654,6 +675,16 @@ class LayerConverter(ConverterProtocol):
                 yield None
                 return
             # NOTE: Maybe move clip-path or mask out of the outer mask container?
+
+        # Off-canvas content of the clipping group still counts towards the
+        # effects of an ancestor group. Measured after the base is converted, so
+        # that the layer depth limit is checked before the bbox walks the tree.
+        left, top, right, bottom = self._content_bbox(layer)
+        x, y = min(left, 0), min(top, 0)
+        svg_utils.set_attribute(mask, "x", x)
+        svg_utils.set_attribute(mask, "y", y)
+        svg_utils.set_attribute(mask, "width", max(right, self.psd.width) - x)
+        svg_utils.set_attribute(mask, "height", max(bottom, self.psd.height) - y)
 
         if self.enable_class:
             svg_utils.append_attribute(target, "class", "clipping-base")
@@ -707,7 +738,6 @@ class LayerConverter(ConverterProtocol):
         | adjustments.GradientFill
         | adjustments.PatternFill,
         depth: int = 0,
-        **attrib: str,
     ) -> ET.Element | None:
         """Add fill node to the given element."""
         logger.debug(f"Adding fill layer: '{layer.name}'")
@@ -726,7 +756,6 @@ class LayerConverter(ConverterProtocol):
                 title=layer.name,
                 class_=layer.kind,
                 id=self.auto_id("fill"),
-                **attrib,
             )
 
             self.set_opacity(layer.opacity / 255.0, node)
@@ -746,7 +775,6 @@ class LayerConverter(ConverterProtocol):
                 height=viewbox[3] - viewbox[1],
                 title=layer.name,
                 class_=layer.kind,
-                **attrib,
             )
             self.set_fill(layer, node)
             self.set_layer_attributes(layer, node)
@@ -837,6 +865,16 @@ class LayerConverter(ConverterProtocol):
             return None
         return self.register_image(mask_image.convert("L"), description=description)
 
+    def _content_bbox(self, layer: layers.Layer) -> tuple[int, int, int, int]:
+        """The bbox of the content the layer emits.
+
+        Group.bbox excludes invisible children, so include them when they are
+        also emitted in the SVG.
+        """
+        if self.include_hidden_layers and isinstance(layer, layers.Group):
+            return layers.Group.extract_bbox(layer, include_invisible=True)
+        return layer.bbox
+
     def apply_mask(self, layer: layers.Layer, target: ET.Element) -> ET.Element:
         """Add a layer mask to the target node."""
         if not self.has_raster_mask(layer) or layer.mask is None:
@@ -856,12 +894,7 @@ class LayerConverter(ConverterProtocol):
         if "clip-path" in target.attrib:
             context["clip-path"] = target.attrib.pop("clip-path")
 
-        # Viewbox for the mask. Group.bbox excludes invisible children, so include
-        # them when they are also emitted in the SVG.
-        if self.include_hidden_layers and isinstance(layer, layers.Group):
-            viewbox = layers.Group.extract_bbox(layer, include_invisible=True)
-        else:
-            viewbox = layer.bbox
+        viewbox = self._content_bbox(layer)
         if viewbox == (0, 0, 0, 0):
             viewbox = (0, 0, self.psd.width, self.psd.height)
 
