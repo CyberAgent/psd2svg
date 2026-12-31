@@ -198,6 +198,8 @@ class Converter(
             )
         else:
             self.add_children(self.psd)
+            # After the conversion, so that a failed layer can still roll back.
+            svg_utils.unnest_symbols(self.svg)
 
         if self.emit_diagnostics:
             self._stamp_diagnostics()

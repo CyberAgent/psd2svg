@@ -1654,6 +1654,28 @@ def merge_singleton_children(
         element.remove(child)
 
 
+def unnest_symbols(svg: ET.Element) -> None:
+    """Move every nested <symbol> out to precede its outermost <symbol>.
+
+    A ``<use>`` clones the whole subtree of its target, so symbols defined inside
+    one another make the render cost exponential in the nesting depth.
+
+    Args:
+        svg: The SVG element to modify in place.
+    """
+
+    for child in list(svg):
+        if child.tag != "symbol":
+            unnest_symbols(child)
+            continue
+        # Iterative, as a stack of symbols can exceed the recursion limit.
+        nested = [(p, c) for p in child.iter() for c in p if c.tag == "symbol"]
+        for parent, symbol in nested:
+            parent.remove(symbol)
+        index = list(svg).index(child)
+        svg[index:index] = [symbol for _, symbol in reversed(nested)]
+
+
 def consolidate_defs(svg: ET.Element) -> None:
     """Consolidate all <defs> and definition elements into a global <defs>.
 

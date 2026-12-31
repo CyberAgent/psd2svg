@@ -497,6 +497,28 @@ class TestAdjustmentBackdrop:
                 converter.add_layer(adjustment)
         assert list(backdrop_references(converter.svg).values()) == [1] * 4
 
+    def test_deep_stack_does_not_nest_backdrops(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that a deep stack of adjustments stays cheap to render."""
+        psdimage = PSDImage.open(get_fixture("adjustments/invert-mask.psd"))
+        children = list(psdimage)
+        adjustment = next(
+            layer for layer in children if isinstance(layer, layers.AdjustmentLayer)
+        )
+        stack = children + [adjustment] * 19
+        monkeypatch.setattr(PSDImage, "__iter__", lambda self: iter(stack))
+        document = SVGDocument.from_psd(psdimage)
+
+        svg = ET.fromstring(document.tostring(optimize=False))
+        assert len(backdrop_references(svg)) == 20
+        assert not any(
+            symbol.findall(f".//{SVG_NS}symbol")
+            for symbol in svg.iter(f"{SVG_NS}symbol")
+        )
+        # resvg fails with "nodes limit reached" on nested backdrops.
+        document.rasterize()
+
     @pytest.mark.parametrize("optimize", [False, True])
     def test_masked_adjustment_references_backdrop_once(self, optimize: bool) -> None:
         """Test that the filter composites the layer mask with the backdrop."""
