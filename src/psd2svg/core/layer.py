@@ -50,6 +50,8 @@ def get_svg_blend_mode(psd_mode: bytes | BlendMode) -> str:
 class LayerConverter(ConverterProtocol):
     """Main layer converter mixin."""
 
+    _clipping_group: tuple[ET.Element, int, layers.Layer] | None
+
     def add_layer(
         self, layer: layers.Layer, depth: int = 0, **attrib: str
     ) -> ET.Element | None:
@@ -543,6 +545,16 @@ class LayerConverter(ConverterProtocol):
                 yield clip_attrib
 
     @contextlib.contextmanager
+    def _record_clipping_group(self, base: layers.Layer, start: int) -> Iterator[None]:
+        """Record where the clipping group of the base starts in the current node."""
+        previous = self._clipping_group
+        self._clipping_group = (self.current, start, base)
+        try:
+            yield
+        finally:
+            self._clipping_group = previous
+
+    @contextlib.contextmanager
     def add_clip_path(self, layer: layers.ShapeLayer) -> Iterator[dict]:
         """Add a clipping path and associated elements.
 
@@ -587,10 +599,12 @@ class LayerConverter(ConverterProtocol):
 
         with self.layer_context(layer):
             self.apply_background_effects(layer, target, insert_before_target=False)
+            start = len(self.current)
             self.apply_vector_fill(layer, target)  # main filled shape.
             self.apply_overlay_effects(layer, target)
         # Yield to the context block.
-        yield {"clip-path": svg_utils.get_funciri(clip_path)}
+        with self._record_clipping_group(layer, start):
+            yield {"clip-path": svg_utils.get_funciri(clip_path)}
         with self.layer_context(layer):
             self.apply_vector_stroke(layer, target)
             self.apply_stroke_effect(layer, target)
@@ -652,6 +666,7 @@ class LayerConverter(ConverterProtocol):
         # definition would drop the fill opacity, the blend mode and, for a
         # vector layer, the paint.
         vector_base: layers.ShapeLayer | adjustments.FillLayer | None = None
+        start = len(self.current)
         if not self.has_separate_fill(layer):
             # The target itself carries the fill opacity and the blend mode.
             self.create_node("use", href=svg_utils.get_uri(target))
@@ -662,7 +677,8 @@ class LayerConverter(ConverterProtocol):
             self.apply_raster_fill(layer, target)
         self.apply_overlay_effects(layer, target)
         # Yield to the context block.
-        yield {"mask": svg_utils.get_funciri(mask)}
+        with self._record_clipping_group(layer, start):
+            yield {"mask": svg_utils.get_funciri(mask)}
         if vector_base is not None:
             # The stroke of the base paints over the clipped layers.
             self.apply_vector_stroke(vector_base, target)

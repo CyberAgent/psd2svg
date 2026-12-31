@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Clipped adjustment layers adjust only their clipping group** (#000)
+  - Layers below the clipping base were adjusted too, and stacks rendered in exponential time.
 - **Stacked adjustment layers no longer render in exponential time without optimization** (#608)
   - `rasterize()` could time out or fail with "nodes limit reached".
 - **Control characters in font names no longer produce unparsable SVG** (#606)

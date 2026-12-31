@@ -19,9 +19,9 @@ We convert it into the following SVG structure::
     <use href="#backdrop" filter="url(#adjustment)" />
 
 The filter composites the blend mode, opacity, and layer mask of the adjustment
-with ``SourceGraphic``. In a clipping context, the ``<use>`` carries them instead
-and a plain ``<use href="#backdrop" />`` precedes it to show through. That
-stacked pair may not produce the intended result over a transparent backdrop.
+with ``SourceGraphic``. A clipped adjustment wraps only its clipping base and
+the layers clipped below it, inside a ``<g>`` that carries the blend mode of the
+base.
 """
 
 import contextlib
@@ -1229,8 +1229,14 @@ class AdjustmentConverter(ConverterProtocol):
         The body runs with the filter as the current node to add the adjustment
         primitives. Yields the ``<use>`` element.
         """
+        start, base = 0, None
+        if self._clipping_group and self._clipping_group[0] is self.current:
+            # A clipped adjustment filters its clipping group alone, whose alpha
+            # already is the clipping shape.
+            _, start, base = self._clipping_group
+            attrib = {}
         composite = self._composites_in_filter(layer, attrib)
-        wrapper = self._wrap_backdrop("symbol", id=self.auto_id("backdrop"))
+        wrapper = self._wrap_backdrop("symbol", start, id=self.auto_id("backdrop"))
         # The canvas region keeps strokes and effects outside the backdrop bbox.
         filter = self.create_node(
             "filter",
@@ -1249,6 +1255,16 @@ class AdjustmentConverter(ConverterProtocol):
             class_=name,
             **attrib,  # type: ignore[arg-type]  # Clipping context etc.
         )
+        if base is not None and get_svg_blend_mode(base.blend_mode) not in (
+            "normal",
+            "pass-through",
+        ):
+            # The symbol isolates the group, so the base blends from out here.
+            # On a <g>, as resvg ignores the blend mode of a <use>.
+            group = self.create_node("g")
+            self.set_blend_mode(base.blend_mode, group)
+            self.current.remove(use)
+            group.append(use)
         if not composite:
             self.set_layer_attributes(layer, use)
             use = self.apply_mask(layer, use)
@@ -1422,8 +1438,16 @@ class AdjustmentConverter(ConverterProtocol):
         )
         return "blended"
 
-    def _wrap_backdrop(self, tag: str = "symbol", **attrib: str) -> ET.Element:
-        """Wrap previous nodes into a container node for adjustment application."""
+    def _wrap_backdrop(
+        self, tag: str = "symbol", start: int = 0, **attrib: str
+    ) -> ET.Element:
+        """Wrap previous nodes into a container node for adjustment application.
+
+        Args:
+            tag: Tag of the container node.
+            start: Index of the first child of the current node to wrap.
+            attrib: Attributes of the container node.
+        """
         # NOTE: Find the appropriate container in the clipping context,
         # as the parent is mask or clipPath.
         if self.current.tag == "clipPath" or self.current.tag == "mask":
@@ -1432,7 +1456,7 @@ class AdjustmentConverter(ConverterProtocol):
                 "An adjustment inside a clipping or mask context may not apply "
                 "to its backdrop.",
             )
-        siblings = list(self.current)
+        siblings = list(self.current)[start:]
         if not siblings:
             logger.debug("No backdrop elements found to wrap for adjustment.")
         wrapper = self.create_node(tag, **attrib)  # type: ignore[arg-type]

@@ -42,6 +42,7 @@ class ConverterProtocol(Protocol):
     include_hidden_layers: bool
     crop_layers_to_canvas: bool
     _effects_ancestor_depth: int
+    _clipping_group: tuple[ET.Element, int, layers.Layer] | None
 
     # Text conversion configuration
     text_letter_spacing_offset: float

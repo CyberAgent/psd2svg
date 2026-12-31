@@ -369,22 +369,6 @@ class TestConversionParameters:
         assert len(nodes) > 1
         assert all("depth" not in node.attrib for node in nodes)
 
-    @pytest.mark.parametrize("optimize", [False, True])
-    def test_clipping_context_still_reaches_the_node(self, optimize: bool) -> None:
-        """Test that the attributes a converter is meant to receive survive.
-
-        A clipped adjustment takes its clipping context through the same extra
-        attributes that used to carry the nesting depth, so dropping the depth
-        must not drop the clipping with it. The fixture clips an invert
-        adjustment to an ellipse, and the clip travels into the layer mask.
-        """
-        svg = build_svg("adjustments/invert-clipping-mask.psd", optimize)
-        filtered = [use for use in svg.iter(f"{SVG_NS}use") if "filter" in use.attrib]
-        assert len(filtered) == 1
-        assert filtered[0].get("mask")
-        clipped = [node for node in svg.iter() if "clip-path" in node.attrib]
-        assert clipped
-
 
 class TestClippingBaseDepth:
     """Test the nesting depth accounted for a clipping base.
@@ -530,10 +514,43 @@ class TestAdjustmentBackdrop:
         assert image.get("href", "").startswith("data:image/")
 
     @pytest.mark.parametrize("optimize", [False, True])
-    def test_clipped_adjustment_keeps_backdrop(self, optimize: bool) -> None:
-        """Test that the backdrop shows through outside the clipping base."""
-        svg = build_svg("adjustments/invert-clipping-mask.psd", optimize)
-        assert list(backdrop_references(svg).values()) == [2]
+    def test_clipped_adjustment_filters_its_clipping_group_alone(
+        self, optimize: bool
+    ) -> None:
+        """Test that the layers below the clipping base stay outside the backdrop."""
+        svg = build_svg("adjustments/invert-clipping-opacity.psd", optimize)
+        assert list(backdrop_references(svg).values()) == [1]
+        use = next(node for node in svg.iter(f"{SVG_NS}use") if "filter" in node.attrib)
+        assert "mask" not in use.attrib
+        backdrop = next(svg.iter(f"{SVG_NS}symbol"))
+        assert len(list(backdrop.iter(f"{SVG_NS}use"))) == 1
+        assert not list(backdrop.iter(f"{SVG_NS}image"))
+
+    def test_stacked_clipped_adjustments_reference_each_backdrop_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that a stack of clipped adjustments keeps the render tree linear."""
+        clip_layers = layers.Layer.clip_layers
+        assert isinstance(clip_layers, property) and clip_layers.fget
+        fget = clip_layers.fget
+        monkeypatch.setattr(
+            layers.Layer, "clip_layers", property(lambda self: fget(self) * 3)
+        )
+        svg = build_svg("adjustments/invert-clipping-opacity.psd")
+        assert list(backdrop_references(svg).values()) == [1] * 3
+
+    @pytest.mark.parametrize("optimize", [False, True])
+    def test_clipping_group_blends_with_the_mode_of_its_base(
+        self, optimize: bool
+    ) -> None:
+        """Test that a <g> around the filtered <use> carries the base blend mode."""
+        svg = build_svg("adjustments/invert-clipping-blend.psd", optimize)
+        group = next(
+            node
+            for node in svg.iter(f"{SVG_NS}g")
+            if node.find(f"{SVG_NS}use[@filter]") is not None
+        )
+        assert "mix-blend-mode: multiply" in group.get("style", "")
 
     @pytest.mark.parametrize(
         "attribute, value",

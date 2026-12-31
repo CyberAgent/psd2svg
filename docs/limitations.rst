@@ -207,13 +207,11 @@ Adjustment layers in Photoshop apply filters to the combined backdrop of all lay
 
 * **CSS backdrop-filter**: Would be ideal but does not work on SVG elements (only HTML elements)
 * **SVG BackgroundImage**: SVG filters' ``BackgroundImage`` feature has poor browser support and is not available in most rasterizers (including resvg)
-* **Current workaround**: The experimental implementation wraps backdrop layers in a ``<symbol>`` and references it with a filtered ``<use>``. The filter composites the adjustment's blend mode, opacity, and layer mask with the backdrop itself. A clipped adjustment adds a second, unfiltered ``<use>`` underneath so the backdrop shows through outside the clipping base
+* **Current workaround**: The experimental implementation wraps backdrop layers in a ``<symbol>`` and references it with a filtered ``<use>``. The filter composites the adjustment's blend mode, opacity, and layer mask with the backdrop itself. A clipped adjustment wraps only its clipping base and the layers clipped below it
 
-**Critical Limitation - Clipped Adjustments:**
+**Limitation - Effects of a Clipping Base:**
 
-A clipped adjustment **does not work correctly when the backdrop has transparency**. Its two stacked ``<use>`` elements composite a semi-transparent backdrop twice.
-
-Each clipped adjustment also doubles the render tree for every adjustment stacked above it, so a deep stack of them renders in exponential time and memory in Chromium.
+A clipped adjustment also adjusts the overlay effects of its clipping base, which Photoshop can draw above the adjustment.
 
 **Workaround:** Flatten adjustment layers in Photoshop before conversion, or export a flattened version. This is the recommended approach for production use.
 
