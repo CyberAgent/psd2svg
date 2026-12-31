@@ -284,10 +284,15 @@ class LayerConverter(ConverterProtocol):
 
     def _clip_elements(self, start: int, attrib: dict[str, str]) -> None:
         """Apply the clipping to the painted children of the current node."""
-        children = list(self.current)[start:]
-        painted = [node for node in children if node.tag not in DEFINITION_TAGS]
-        referenced = {use.get("href") for node in painted for use in node.iter("use")}
-        for node in painted:
+        painted = [
+            (index, self.current[index])
+            for index in range(start, len(self.current))
+            if self.current[index].tag not in DEFINITION_TAGS
+        ]
+        referenced = {
+            use.get("href") for _, node in painted for use in node.iter("use")
+        }
+        for index, node in painted:
             # Clip on a wrapper where the node cannot carry the attribute itself:
             # it is already masked, transformed, or the source of an effect.
             wrap = "transform" in node.attrib or (
@@ -295,13 +300,11 @@ class LayerConverter(ConverterProtocol):
             )
             for name, value in attrib.items():
                 if wrap or name in node.attrib:
-                    index = list(self.current).index(node)
                     group = svg_utils.create_node("g")
                     # The mask isolates the group, so the blending moves out to it.
                     svg_utils.move_style(node, group, "mix-blend-mode")
-                    svg_utils.wrap_element(node, self.current, group)
-                    self.current.insert(index, group)
-                    node = group
+                    group.append(node)
+                    self.current[index] = node = group
                 svg_utils.set_attribute(node, name, value)
 
     def _report_skipped_clip_layers(self, base: layers.Layer) -> None:
@@ -652,7 +655,7 @@ class LayerConverter(ConverterProtocol):
 
         # Create a clipping mask definition. Off-canvas content of the clipping
         # group still counts towards the effects of an ancestor group.
-        left, top, right, bottom = layer.bbox
+        left, top, right, bottom = self._content_bbox(layer)
         x, y = min(left, 0), min(top, 0)
         parent = self.current
         defs = self.create_node("defs")
@@ -859,6 +862,16 @@ class LayerConverter(ConverterProtocol):
             return None
         return self.register_image(mask_image.convert("L"), description=description)
 
+    def _content_bbox(self, layer: layers.Layer) -> tuple[int, int, int, int]:
+        """The bbox of the content the layer emits.
+
+        Group.bbox excludes invisible children, so include them when they are
+        also emitted in the SVG.
+        """
+        if self.include_hidden_layers and isinstance(layer, layers.Group):
+            return layers.Group.extract_bbox(layer, include_invisible=True)
+        return layer.bbox
+
     def apply_mask(self, layer: layers.Layer, target: ET.Element) -> ET.Element:
         """Add a layer mask to the target node."""
         if not self.has_raster_mask(layer) or layer.mask is None:
@@ -878,12 +891,7 @@ class LayerConverter(ConverterProtocol):
         if "clip-path" in target.attrib:
             context["clip-path"] = target.attrib.pop("clip-path")
 
-        # Viewbox for the mask. Group.bbox excludes invisible children, so include
-        # them when they are also emitted in the SVG.
-        if self.include_hidden_layers and isinstance(layer, layers.Group):
-            viewbox = layers.Group.extract_bbox(layer, include_invisible=True)
-        else:
-            viewbox = layer.bbox
+        viewbox = self._content_bbox(layer)
         if viewbox == (0, 0, 0, 0):
             viewbox = (0, 0, self.psd.width, self.psd.height)
 

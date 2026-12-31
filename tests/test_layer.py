@@ -221,6 +221,28 @@ class TestClippingBase:
         mask = next(converter.svg.iter("mask"))
         assert (mask.get("x"), mask.get("width")) == ("-10", "74")
 
+    def test_clipping_mask_covers_hidden_children_of_a_group_base(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that the mask region includes hidden content that gets emitted."""
+        psdimage = PSDImage.open(get_fixture("clipping/group-with-clip-stroke.psd"))
+        base = next(layer for layer in psdimage.descendants() if layer.clip_layers)
+        assert isinstance(base, layers.Group)
+        base[0].visible = False
+        monkeypatch.setattr(
+            layers.ShapeLayer, "bbox", property(lambda self: (-10, 2, 31, 31))
+        )
+        converter = Converter(psdimage, include_hidden_layers=True)
+        with converter.add_clipping_target(base) as attrib:
+            assert attrib is not None
+
+        mask = next(
+            node
+            for node in converter.svg.iter("mask")
+            if node.get("class") is None and node.get("maskUnits")
+        )
+        assert mask.get("x") == "-10"
+
     @requires_playwright
     def test_clipped_foreign_object_text_is_clipped(self) -> None:
         """Test that wrapped text paints only inside the clipping."""
